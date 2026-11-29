@@ -328,7 +328,11 @@ in der Sprache des Nutzers (Deutsch und Englisch).
   weiter. Verloren ging dabei keine Mail; bei bis zu 70 von 100 Nutzern lag
   danach neben der neuen Fassung noch das Original, zum Löschen markiert.
   Eigene Postfächer waren auch mit Volltextsuche unauffällig, ebenso der
-  gemeinsame Ordner ohne sie.
+  gemeinsame Ordner ohne sie. Ein längeres `imap_timeout` in Roundcube hilft
+  nicht: Mit dem Standardwert und mit 120 s scheiterten im selben Vergleich
+  alle 100 Bearbeitungen, mit 120 s nur später (im Median nach 8 statt nach
+  1 min); mit 300 s gelangen 3, und 67 Anfragen waren nach 10 min noch ohne
+  Antwort.
 - **Sehr große Kopfbereiche** (über 4 MiB oder über 20 000 Zeilen) bearbeitet
   das Plugin nicht. Dasselbe gilt für Mails oberhalb der konfigurierten
   Gesamtgrößengrenze von standardmäßig 64 MiB.

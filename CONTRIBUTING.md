@@ -311,6 +311,29 @@ Fassung noch das Original, zum Löschen markiert.
 Ohne Volltextsuche dieselbe Welle mit Mails von 485 KiB: 0,1 bis 0,7 s, keine
 Meldung von Dovecot.
 
+Ein längeres `imap_timeout` in Roundcube hilft nicht. Gemessen am 29.11.2026
+mit Mails von 156 KiB, sonst wie oben, je in frischer Umgebung:
+
+| `imap_timeout` | gelungen | fertig nach der Freigabe (Median / längste) |
+|---|---|---|
+| 0 (also 60 s) | 0 von 100 | 60 s / 182 s |
+| 120 s | 0 von 100 | 487 s / 490 s |
+| 300 s | 3 von 100 | 67 Anfragen ohne Antwort nach 600 s |
+
+Mit 0 und 120 s meldete das Plugin 75-mal `erroruncertain` und 25-mal
+`errorbothexist` (die 25 beschädigten Kopien). Mit 300 s wartete Roundcube,
+bis Dovecot selbst aufgab (`Timeout (180s) while waiting for lock for
+transaction log file`); das Plugin konnte dann das Original nicht löschen
+und die Löschmarkierung nicht zurücknehmen (je 71 Einträge im Fehlerlog). Die
+600 s sind die Grenze des Testclients; Roundcube hat die Anfragen danach zu
+Ende geführt, der Bestand ist danach gelesen. In allen drei Läufen fehlte
+keine Mail, alle 100 Nachbarn waren da. Neben der neuen Fassung lag das
+Original, zum Löschen markiert, bei 73 und 71 Nutzern, im Lauf mit 300 s bei
+mindestens 68. Die erste Messung mit 156 KiB oben (Median 182 s) und die
+Wiederholung mit dem Standardwert (Median 60 s) zeigen, wie stark die Zeiten
+von Lauf zu Lauf schwanken; das Ergebnis, kaum eine Bearbeitung gelingt, war
+dasselbe.
+
 Was die Suite nicht zeigt: mehrere Webserver ohne gemeinsames
 Temp-Verzeichnis, andere IMAP-Server als Dovecot 2.4.5, Server mit
 Volltextsuche (dazu nur die Messungen oben), andere Datenbanken als
