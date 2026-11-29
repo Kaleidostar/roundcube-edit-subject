@@ -29,6 +29,9 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
   warten als Roundcube; das Plugin meldet dann einen unsicheren Ausgang und
   entfernt nichts weiter. Gemessen mit Dovecot 2.4.5 und `fts-flatcurve`,
   gefunden mit den Lasttests.
+- README: Warnung vor Citadel. Der Server meldet UIDPLUS, `UID EXPUNGE`
+  entfernt dort aber alle als gelöscht markierten Mails des Ordners. Gelesen
+  im Quelltext von Citadel, nicht gemessen.
 
 ### Behoben
 

@@ -53,6 +53,14 @@ Datum, ohne Duplikat.
   alle als gelöscht markierten Mails des Ordners, nicht nur das Original.
   Gefragt wird die Verbindung der laufenden Anfrage, nicht nur Roundcubes
   Sitzungspuffer; das gilt auch mit der Option `imap_force_caps`.
+- **Nicht mit Citadel verwenden.** Citadel meldet UIDPLUS, führt
+  `UID EXPUNGE` aber wie ein einfaches `EXPUNGE` aus: Jede Bearbeitung würde
+  alle als gelöscht markierten Mails des Ordners entfernen. Das Plugin kann
+  das nicht erkennen, weil es nur die gemeldeten Fähigkeiten sieht. Gelesen im
+  Quelltext von Citadel (`citadel/server/modules/imap/serv_imap.c`, Stand
+  v17957181 vom 26.11.2026: `UID EXPUNGE` ist dort auf dieselbe Funktion
+  registriert wie `EXPUNGE`, und die wertet keine UIDs aus), nicht an einem
+  laufenden Server gemessen. Getestet ist das Plugin nur mit Dovecot.
 - Meldet der Server Zugriffsrechte (ACL, RFC 4314), prüft das Plugin sie vorher.
   Gebraucht werden `i`, `t` und `e`, dazu `s` und `w`, wenn die Mail Markierungen
   trägt.
