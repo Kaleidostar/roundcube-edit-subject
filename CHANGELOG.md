@@ -16,6 +16,10 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
   `make test-all` und im Workflow `Tests`) und Unit-Tests unter PHP 7.4 mit
   PHPUnit 9.6. Für 1.4.15 gibt es kein offizielles Docker-Image; die Teststufe
   setzt das Release-Archiv auf das Image 1.4.13.
+- Testfall 53: Mails, deren Körper mit einer Zeile wie eine IMAP-Antwort
+  endet, mit und ohne LITERAL+. Roundcube 1.4 wertet eine solche Zeile aus;
+  das Plugin bearbeitet die Mail dann oder lehnt ab, verloren geht nichts.
+  Die Grenzen unter Roundcube 1.4 stehen im README unter „Nebenwirkungen“.
 
 ### Geändert
 

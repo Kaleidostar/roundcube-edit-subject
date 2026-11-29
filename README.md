@@ -39,10 +39,15 @@ Datum, ohne Duplikat.
 
 - Roundcube 1.7 (getestet mit 1.7.6), 1.6 (getestet mit 1.6.21) oder 1.4
   (getestet mit 1.4.15), Skin Elastic. Roundcube 1.5 liegt dazwischen und ist
-  nicht getestet.
+  nicht getestet. Für die Reihe 1.4 ist seit 1.4.15 vom 16.10.2023 kein
+  Release von Roundcube mehr erschienen; die Sicherheitsupdates des Projekts
+  seither galten den Reihen 1.5 bis 1.7 (Stand 29.11.2026).
 - PHP ab 7.4; keine zusätzlichen PHP-Abhängigkeiten. Getestet ist Roundcube
   1.4.15 mit PHP 7.4, Roundcube 1.6.21 und 1.7.6 mit PHP 8.4. Roundcube 1.4
   läuft nach eigener Angabe nicht unter PHP 8 (`INSTALL` von 1.4.15).
+- Roundcube 1.4 und PHP unter 8.1 unterstützt erst der Stand nach Version
+  1.0.3; er ist noch nicht veröffentlicht (siehe [CHANGELOG.md](CHANGELOG.md)).
+  Version 1.0.3 verlangt Roundcube 1.6 oder 1.7 und PHP ab 8.1.
 - IMAP-Server mit der Erweiterung **UIDPLUS** (RFC 4315), zum Beispiel Dovecot.
   Ohne UIDPLUS verweigert das Plugin die Arbeit. Roundcube würde zum Löschen
   sonst `CLOSE` oder ein einfaches `EXPUNGE` verwenden, und beides entfernt
@@ -209,10 +214,11 @@ Verschieben eingeschlossen, macht das Plugin nicht rückgängig.
    hart beendeten Prozesses räumt Roundcube mit seinen übrigen Temp-Dateien
    ab. Die Mail liegt dabei nie vollständig im Arbeitsspeicher; bei 25 MB
    lag die Spitze in den Tests bei 6 MiB, unter Roundcube 1.4.15 bei 2 MiB.
-   Unter Roundcube 1.4 gilt beides nicht für Mails mit einer einzelnen sehr
-   langen Zeile, siehe Nebenwirkungen. In die Datei gelangt höchstens ein
-   Byte mehr, als der Server mit RFC822.SIZE angekündigt hat, auch wenn er
-   mehr sendet; ein solcher Körper führt zum Abbruch.
+   Eine Ausnahme unter Roundcube 1.4 ist eine einzelne sehr lange Zeile: Sie
+   liegt dort ganz im Arbeitsspeicher, und nach einem Speicherabbruch kann
+   die Datei liegen bleiben (siehe Nebenwirkungen). In die Datei gelangt
+   höchstens ein Byte mehr, als der Server mit RFC822.SIZE angekündigt hat,
+   auch wenn er mehr sendet; ein solcher Körper führt zum Abbruch.
 6. Nur das Feld `Subject` wird ersetzt, alle anderen Kopfzeilen und der Körper
    bleiben bytegenau. Reines ASCII steht unkodiert im Feld, alles andere als
    UTF-8-Encoded-Words; ASCII ebenfalls, wenn die Mail einen Zeichensatz
@@ -314,6 +320,17 @@ in der Sprache des Nutzers (Deutsch und Englisch).
   (`temp_dir_ttl`, Standard 48 Stunden). Die nächste Bearbeitung im selben
   Konto gelingt trotzdem. Unter 1.7.6 wurden dieselben Mails bearbeitet.
   Mails mit üblichen Zeilenlängen betrifft das nicht.
+- **Roundcube 1.4, letzte Zeile des Körpers:** Roundcube 1.4 prüft die letzte
+  Zeile eines gelesenen Mailkörpers wie eine Zeile der Serverantwort. Beginnt
+  sie mit `* BYE `, schließt Roundcube seine Verbindung zum Server; das
+  Plugin meldet dann, dass die neue Fassung nicht abgelegt werden konnte, und
+  die Mail bleibt unverändert. Spricht Roundcube ohne LITERAL+ mit dem
+  Server, gilt dasselbe für eine letzte Zeile, die mit `* BAD ` oder mit dem
+  Kennzeichen des laufenden Befehls beginnt (etwa `A0006 `); das Plugin
+  meldet dann, dass der Server das Ablegen nicht bestätigt hat, eine Kopie
+  entsteht dabei nicht. Gemessen mit 1.4.15 an 87 solchen Mails, mit und
+  ohne LITERAL+: keine verloren, keine doppelt. Unter 1.7.6 wurden alle 87
+  bearbeitet.
 - **Lange Betreffzeilen:** Roundcube liest einen Betreff nur bis 2048 Byte
   Rohlänge ein. Sehr lange, kodierte Betreffs, etwa 500 Emoji, zeigt Roundcube
   daher gekürzt an. Andere Mailprogramme zeigen sie vollständig. Der Dialog

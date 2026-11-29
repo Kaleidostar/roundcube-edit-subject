@@ -72,6 +72,13 @@ switch ($es_test_host) {
     case 'rc-forcecaps':
         $config['imap_force_caps'] = true;
         break;
+
+    // Roundcube does not use LITERAL+: it announces the message of an APPEND
+    // and waits for the "+" of the server before it sends it, as it has to
+    // with a server that lacks LITERAL+. All Dovecot instances here have it.
+    case 'rc-nolit':
+        $config['imap_disabled_caps'] = ['LITERAL+'];
+        break;
 }
 
 if ($es_test_imap !== null) {

@@ -59,7 +59,7 @@ services:
       - rc-ctl:/var/roundcube/testctl
     networks:
       default:
-        aliases: [rc, rc-sim, rc-noacl, rc-nouidplus, rc-quota, rc-keep, rc-small, rc-badsize, rc-forcecaps]
+        aliases: [rc, rc-sim, rc-noacl, rc-nouidplus, rc-quota, rc-keep, rc-small, rc-badsize, rc-forcecaps, rc-nolit]
     depends_on:
       dovecot:
         condition: service_healthy

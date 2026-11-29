@@ -66,7 +66,8 @@ wählt ein Szenario (`tests/docker/roundcube/config/edit_subject_tests.php`):
 ACL-Fähigkeit, `rc-nouidplus` und `rc-quota` die beiden anderen Server,
 `rc-keep` mit `edit_subject_keep_original`, `rc-small` mit der Grenze `'1K'`,
 `rc-badsize` mit einer Grenze, die keine Größe ist (`'1.5M'`), `rc-forcecaps` mit
-`imap_force_caps`. Das Testkit tut nichts, solange die Umgebungsvariable
+`imap_force_caps`, `rc-nolit` ohne LITERAL+ (Roundcube wartet beim APPEND auf
+das `+` des Servers). Das Testkit tut nichts, solange die Umgebungsvariable
 `EDIT_SUBJECT_TESTKIT=1` fehlt: Das Plugin registriert dann nichts, und der
 Speichertreiber `estest` liest keine Steuerdatei und verhält sich wie
 `rcube_imap`. Die Container hängen an einem internen Netz; sie erreichen nur
@@ -87,7 +88,9 @@ Jeder davon scheiterte gegen Version 1.0.1. Die Fälle 49 bis 52 gehören zu den
 scheiterten gegen den Arbeitsstand vor dessen Korrekturen. Die zugehörigen
 Unit-Tests stehen
 in `tests/unit/StorageTest.php` und am Ende von `EngineTest.php` und
-`HeaderTest.php`.
+`HeaderTest.php`. Fall 53 stammt aus der Prüfung mit Roundcube 1.4.15 vom
+29.11.2026; er hält ein Verhalten fest, an dem das Plugin nichts ändern
+musste.
 
 | Nr. | Stufe | Geprüft wird |
 |---|---|---|
@@ -143,6 +146,7 @@ in `tests/unit/StorageTest.php` und am Ende von `EngineTest.php` und
 | 50 | Unit, Integration | Ein anderes Programm löscht oder verschiebt das Original nach dem APPEND, oder eine zweite Bearbeitung ersetzt es zuerst: Dessen Änderung bleibt, die Kopie wird zurückgenommen, keine Erfolgsmeldung, kein Duplikat |
 | 51 | Unit | Kopie mit fremden Flags (`\Deleted`) oder falschem Körper (SHA-256): zurückgenommen; die Meldung passt zum Zustand des Originals; ist das Original fort und die Kopie unbekannt, heißt es „unbekannt“ |
 | 52 | Unit | Server sendet mehr Körper als angekündigt: höchstens ein Byte mehr in der Temp-Datei, Abbruch, auch wenn Roundcube den Körper zeilenweise schreibt (1.4); `flock` ohne Wirkung ergibt ein Problem mit der Temp-Datei samt Logeintrag, keine Meldung über eine laufende Bearbeitung |
+| 53 | Integration | Körper endet mit einer Zeile wie eine IMAP-Antwort (`* BYE`, `* BAD`, `* n FETCH`, Befehlskennzeichen), mit und ohne LITERAL+: Die Mail wird bearbeitet oder bleibt unverändert, nie verloren oder doppelt, Nachbarn mit `\Deleted` bleiben; unter Roundcube 1.4 lehnt das Plugin bei `* BYE` ab, ohne LITERAL+ auch bei `* BAD` und beim Kennzeichen des Abrufs |
 
 ### Mit laufender Umgebung entwickeln
 
@@ -238,6 +242,11 @@ Was unter Roundcube 1.4 anders ist und die Tests berücksichtigen:
   (`tests/pylib/esui.py`).
 - Der Server steht in `default_host` und `default_port`, ab 1.6 in `imap_host`
   (`tests/docker/roundcube/config/edit_subject_tests.php`).
+- Roundcube 1.4.15 liest einen Mailkörper zeilenweise und prüft nach dem
+  Literal dessen letzte Zeile gegen das Kennzeichen seines Befehls und gegen
+  `* BYE` und `* BAD` (`rcube_imap_generic::handlePartBody`); 1.6.21 und
+  1.7.6 lesen in Stücken von 1 MB und sehen sich die Daten nicht an. Was das
+  für eine Bearbeitung heißt, prüft Fall 53.
 - Der Einstiegspunkt des Images 1.4.13 führt beim Start `bin/initdb.sh` und
   `bin/updatedb.sh` als root aus, und beide laden unter 1.4.15 die Plugins.
   Schreibt PHP dabei eine Meldung, gehört `errors.log` danach root, und

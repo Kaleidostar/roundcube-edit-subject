@@ -38,6 +38,7 @@ def test_running_versions_match_the_run(env):
     ("rc-keep", {"keep_original": "1"}),
     # imap_debug would hide what this scenario is for, see the configuration
     ("rc-forcecaps", {"force_caps": "1", "imap_debug": "0", "imap_host": "dovecot:31143"}),
+    ("rc-nolit", {"storage": "imap", "disabled_caps": "LITERAL+", "imap_host": "dovecot:31143"}),
 ])
 def test_web_host_selects_scenario(env, host, expected):
     info = parse_testkit(env.rc(host).testkit)
