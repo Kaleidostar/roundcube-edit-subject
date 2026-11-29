@@ -18,7 +18,7 @@ body:
     id: roundcube
     attributes:
       label: Roundcube-Version und Skin
-      placeholder: "1.7.6, Elastic"
+      placeholder: "1.7.7, Elastic"
     validations:
       required: true
   - type: input

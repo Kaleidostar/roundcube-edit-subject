@@ -13,7 +13,7 @@ TEMP_DIR = Path("/rc/temp")
 CTL_DIR = Path("/rc/ctl")
 PASSWORD = "password"
 
-RC_TAG = os.environ.get("RC_TAG", "1.7.6-apache")
+RC_TAG = os.environ.get("RC_TAG", "1.7.7-apache")
 RC_VERSION = RC_TAG.split("-")[0]
 MESSAGES_CACHE = os.environ.get("MESSAGES_CACHE", "0") == "1"
 

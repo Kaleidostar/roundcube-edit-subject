@@ -1,9 +1,9 @@
 # Official Roundcube images plus the directories the tests share with the
 # runner. All supported bases are pinned here; RC_STAGE selects exactly one.
-ARG RC_STAGE=rc176
+ARG RC_STAGE=rc177
 
-FROM roundcube/roundcubemail:1.7.6-apache@sha256:47f63977a1a1bfe11909cdbe3fa20a0fbdb119dd63eb0b72590c02509f6b7399 AS rc176
-FROM roundcube/roundcubemail:1.6.21-apache@sha256:c3b4fe8503710f0ef77f4646940796825435d135769a1bc646142e66807f6181 AS rc1621
+FROM roundcube/roundcubemail:1.7.7-apache@sha256:65a1481cbf7517c35c1eb8e3ff533839fcce05dfb0c88de27bc6b1d1d09b1894 AS rc177
+FROM roundcube/roundcubemail:1.6.22-apache@sha256:3fd8f12de55bc1df814334967676d09dcd0a3eb7b4b54f214711ecb4b6bb3d80 AS rc1622
 
 # There is no official image of 1.4.15, the last one of that series is
 # 1.4.13 (PHP 7.4). Its Roundcube is replaced by the release archive of

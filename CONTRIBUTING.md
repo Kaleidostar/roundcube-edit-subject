@@ -34,14 +34,14 @@ Dateien des Plugins in das Release-ZIP.
 Auf dem Rechner werden nur Docker und Docker Compose gebraucht.
 
 ```bash
-make test         # Roundcube 1.7.6
-make test-16      # Roundcube 1.6.21
+make test         # Roundcube 1.7.7
+make test-16      # Roundcube 1.6.22
 make test-14      # Roundcube 1.4.15 (PHP 7.4)
-make test-cache   # Roundcube 1.7.6 mit messages_cache
+make test-cache   # Roundcube 1.7.7 mit messages_cache
 make test-all     # alle vier Läufe
 ./run-tests.sh -k quota   # weitere Argumente gehen an pytest
-make test-load       # Lasttests: 100 gleichzeitige Nutzer, Roundcube 1.7.6
-make test-load-all   # Lasttests gegen 1.7.6, 1.6.21 und 1.4.15
+make test-load       # Lasttests: 100 gleichzeitige Nutzer, Roundcube 1.7.7
+make test-load-all   # Lasttests gegen 1.7.7, 1.6.22 und 1.4.15
 LOAD=1 LOAD_USERS=20 ./run-tests.sh   # Lasttests mit weniger Nutzern
 ```
 
@@ -346,16 +346,16 @@ Die Umgebung kann laufen bleiben, während man am Plugin arbeitet. Das
 Repository ist per Bind-Mount eingehängt, Änderungen wirken sofort.
 
 ```bash
-export RC_TAG=1.7.6-apache MESSAGES_CACHE=0
+export RC_TAG=1.7.7-apache MESSAGES_CACHE=0
 docker compose -p es-dev -f tests/docker/compose.yml up -d --wait dovecot dovecot-nouidplus dovecot-quota roundcube
 docker compose -p es-dev -f tests/docker/compose.yml run --rm --no-deps runner python3 -m pytest integration/test_20_failures.py -q
 docker compose -p es-dev -f tests/docker/compose.yml --profile unit --profile runner down -v
 ```
 
 Für eine andere Roundcube-Version gehört zu `RC_TAG` die passende Stufe des
-Dockerfiles: `RC_TAG=1.6.21-apache RC_STAGE=rc1621` oder
+Dockerfiles: `RC_TAG=1.6.22-apache RC_STAGE=rc1622` oder
 `RC_TAG=1.4.15-apache RC_STAGE=rc1415`. `run-tests.sh` setzt beides selbst.
-Ohne `RC_STAGE` baut Compose ein fehlendes Image aus der Stufe für 1.7.6 und
+Ohne `RC_STAGE` baut Compose ein fehlendes Image aus der Stufe für 1.7.7 und
 benennt es nach `RC_TAG`; `test_00_environment.py` scheitert dann an der
 laufenden Version.
 
@@ -403,11 +403,12 @@ zieht Dependabot nicht mit. Wer Playwright hebt, liest die Revision aus
 Revision bringen, dann bleibt der Vorschlag rot.
 `test_00_environment.py` prüft die laufende Roundcube-Version, PHP nur auf die
 Reihe: 7.4 unter Roundcube 1.4, sonst die Hauptversion 8. Gemessen am
-23.11.2026, die Zeilen zu Roundcube 1.4.15 und PHP 7.4 am 29.11.2026:
+23.11.2026, die Zeilen zu Roundcube 1.4.15 und PHP 7.4 und zu den Images
+1.7.7 und 1.6.22 am 29.11.2026:
 
 | Teil | Versionen |
 |---|---|
-| Roundcube-Images `1.7.6-apache` und `1.6.21-apache` | PHP 8.4.28, PCRE 10.44, `pcre.jit=1` |
+| Roundcube-Images `1.7.7-apache` und `1.6.22-apache` | PHP 8.4.28, PCRE 10.44, `pcre.jit=1` |
 | Roundcube-Stufe `1.4.15-apache` (Image `1.4.13-apache` mit dem Archiv von 1.4.15) | PHP 7.4.27, PCRE 10.35, `pcre.jit=1`, Debian 11 |
 | PHPUnit-Images | PHP 8.4.28 mit PCRE 10.44 und PHP 8.1.34 mit PCRE 10.39, beide PHPUnit 10.5.67; PHP 7.4.33 mit PCRE 10.35 und PHPUnit 9.6.39 |
 | IMAP-Server | Dovecot 2.4.5 |

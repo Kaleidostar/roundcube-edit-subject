@@ -20,6 +20,10 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ### Geändert
 
+- Tests: Die Läufe für die Reihen 1.7 und 1.6, auch die Lasttests, nutzen
+  Roundcube 1.7.7 und 1.6.22 statt 1.7.6 und 1.6.21, beide am 23.11.2026 als
+  Sicherheitsupdates erschienen. Die Stufen im Dockerfile heißen jetzt `rc177` und `rc1622`, die
+  Images sind per Digest festgelegt. Am Plugin ändert sich nichts.
 - README: Bei gleichzeitiger Bearbeitung derselben Mail in einem geteilten
   Ordner kann die zweite von zwei verbleibenden Fassungen die Löschmarkierung
   tragen, die die erste Bearbeitung dem Original gesetzt hatte. Gefunden mit

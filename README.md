@@ -37,13 +37,13 @@ Datum, ohne Duplikat.
 
 ## Voraussetzungen
 
-- Roundcube 1.7 (getestet mit 1.7.6), 1.6 (getestet mit 1.6.21) oder 1.4
+- Roundcube 1.7 (getestet mit 1.7.7), 1.6 (getestet mit 1.6.22) oder 1.4
   (getestet mit 1.4.15), Skin Elastic. Roundcube 1.5 liegt dazwischen und ist
   nicht getestet. Für die Reihe 1.4 ist seit 1.4.15 vom 16.10.2023 kein
   Release von Roundcube mehr erschienen; die Sicherheitsupdates des Projekts
   seither galten den Reihen 1.5 bis 1.7 (Stand 29.11.2026).
 - PHP ab 7.4; keine zusätzlichen PHP-Abhängigkeiten. Getestet ist Roundcube
-  1.4.15 mit PHP 7.4, Roundcube 1.6.21 und 1.7.6 mit PHP 8.4. Roundcube 1.4
+  1.4.15 mit PHP 7.4, Roundcube 1.6.22 und 1.7.7 mit PHP 8.4. Roundcube 1.4
   läuft nach eigener Angabe nicht unter PHP 8 (`INSTALL` von 1.4.15).
 - Roundcube 1.4 und PHP unter 8.1 unterstützt das Plugin ab Version 1.0.4.
   Version 1.0.3 verlangt Roundcube 1.6 oder 1.7 und PHP ab 8.1.
@@ -387,8 +387,8 @@ in der Sprache des Nutzers (Deutsch und Englisch).
 
 ## Tests
 
-Alle Tests laufen in Docker-Containern gegen echte Server: Roundcube 1.7.6,
-1.6.21 und 1.4.15 mit Dovecot 2.4.5. Den Zustand auf dem Server prüfen sie über
+Alle Tests laufen in Docker-Containern gegen echte Server: Roundcube 1.7.7,
+1.6.22 und 1.4.15 mit Dovecot 2.4.5. Den Zustand auf dem Server prüfen sie über
 eine eigene IMAP-Verbindung, nicht über Roundcube. Vor und nach jeder
 Bearbeitung vergleichen sie den SHA-256 des Körpers, jede Kopfzeile, die Flags,
 INTERNALDATE und die Zahl der Mails im Ordner. Auch das Plugin selbst vergleicht
@@ -402,7 +402,7 @@ Teststufe setzt das Release-Archiv, per SHA-256 festgelegt, auf das Image
 1.4.13 (PHP 7.4).
 
 ```bash
-make test-all    # Roundcube 1.7.6, 1.6.21, 1.4.15 und 1.7.6 mit messages_cache
+make test-all    # Roundcube 1.7.7, 1.6.22, 1.4.15 und 1.7.7 mit messages_cache
 ```
 
 Dazu kommen Lasttests mit 100 gleichzeitigen Nutzern. Alle speichern im selben
@@ -419,7 +419,7 @@ Dovecot-Images ist in der Testumgebung aus; was sie in einem gemeinsamen
 Ordner bewirkt, steht unter „Nebenwirkungen“.
 
 ```bash
-make test-load-all    # Lasttests gegen Roundcube 1.7.6, 1.6.21 und 1.4.15
+make test-load-all    # Lasttests gegen Roundcube 1.7.7, 1.6.22 und 1.4.15
 ```
 
 Auf dem Rechner werden nur Docker und Docker Compose gebraucht. Einzelne Läufe,

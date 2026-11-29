@@ -4,8 +4,8 @@
 # und räumt danach mit "docker compose down -v" auf. Exit-Code 0 nur, wenn
 # alles grün ist und nichts übrig bleibt.
 #
-#   ./run-tests.sh                          Roundcube 1.7.6
-#   RC_TAG=1.6.21-apache ./run-tests.sh     Roundcube 1.6.21
+#   ./run-tests.sh                          Roundcube 1.7.7
+#   RC_TAG=1.6.22-apache ./run-tests.sh     Roundcube 1.6.22
 #   RC_TAG=1.4.15-apache ./run-tests.sh     Roundcube 1.4.15 (PHP 7.4)
 #   MESSAGES_CACHE=1 ./run-tests.sh         mit messages_cache
 #   ./run-tests.sh -k quota                 weitere Argumente gehen an pytest
@@ -16,22 +16,22 @@
 set -u
 cd "$(dirname "$0")" || exit 1
 
-export RC_TAG="${RC_TAG:-1.7.6-apache}"
+export RC_TAG="${RC_TAG:-1.7.7-apache}"
 export MESSAGES_CACHE="${MESSAGES_CACHE:-0}"
 LOAD="${LOAD:-0}"
 export LOAD_USERS="${LOAD_USERS:-100}"
 case "$RC_TAG" in
-    1.7.6-apache)
-        RC_STAGE='rc176'
+    1.7.7-apache)
+        RC_STAGE='rc177'
         ;;
-    1.6.21-apache)
-        RC_STAGE='rc1621'
+    1.6.22-apache)
+        RC_STAGE='rc1622'
         ;;
     1.4.15-apache)
         RC_STAGE='rc1415'
         ;;
     *)
-        echo "Unterstützt sind die im Dockerfile gepinnten RC_TAG-Werte 1.7.6-apache, 1.6.21-apache und 1.4.15-apache." >&2
+        echo "Unterstützt sind die im Dockerfile gepinnten RC_TAG-Werte 1.7.7-apache, 1.6.22-apache und 1.4.15-apache." >&2
         exit 1
         ;;
 esac

@@ -27,13 +27,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - roundcube: 1.7.6-apache
+          - roundcube: 1.7.7-apache
             messages_cache: '0'
-          - roundcube: 1.6.21-apache
+          - roundcube: 1.6.22-apache
             messages_cache: '0'
           - roundcube: 1.4.15-apache
             messages_cache: '0'
-          - roundcube: 1.7.6-apache
+          - roundcube: 1.7.7-apache
             messages_cache: '1'
     steps:
       - name: Repository auschecken

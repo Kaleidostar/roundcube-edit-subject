@@ -41,8 +41,8 @@ services:
     build:
       context: ./roundcube
       args:
-        RC_STAGE: ${RC_STAGE:-rc176}
-    image: edit-subject-test-roundcube:${RC_TAG:-1.7.6-apache}
+        RC_STAGE: ${RC_STAGE:-rc177}
+    image: edit-subject-test-roundcube:${RC_TAG:-1.7.7-apache}
     environment:
       ROUNDCUBEMAIL_DEFAULT_HOST: dovecot
       ROUNDCUBEMAIL_DEFAULT_PORT: "31143"
@@ -119,7 +119,7 @@ services:
       context: ./runner
     image: edit-subject-test-runner:1
     environment:
-      RC_TAG: ${RC_TAG:-1.7.6-apache}
+      RC_TAG: ${RC_TAG:-1.7.7-apache}
       MESSAGES_CACHE: ${MESSAGES_CACHE:-0}
       PYTEST_ADDOPTS: ${PYTEST_ADDOPTS:-}
     volumes:
