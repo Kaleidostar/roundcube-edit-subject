@@ -8,8 +8,11 @@ x-dovecot: &dovecot
   environment:
     USER_PASSWORD: password
   healthcheck:
-    # ask the service, not the port: log in and list the mailboxes
-    test: ["CMD-SHELL", "curl -fsS --max-time 3 --user healthcheck@example.test:password imap://127.0.0.1:31143/ >/dev/null"]
+    # ask the service, not the port: log in and open the INBOX. No LIST: a
+    # fresh login listing the shared namespace (compose.load.yml) while a
+    # test creates a folder there corrupts Dovecot's mailbox list index
+    # (2.4.5, maildir, measured on 29.11.2026; see CONTRIBUTING.md).
+    test: ["CMD-SHELL", "curl -fsS --max-time 3 --user healthcheck@example.test:password imap://127.0.0.1:31143/INBOX -X NOOP >/dev/null"]
     interval: 2s
     timeout: 5s
     retries: 30

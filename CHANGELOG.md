@@ -43,6 +43,11 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
   `tests/docker/dovecot/common.conf` eingeschaltet, weil die Datei vor der
   `fts.conf` des Images geladen wurde. Sie ist jetzt aus; `run-tests.sh`
   prüft das nach dem Start mit `doveconf -n`.
+- Testumgebung: Der Healthcheck der Dovecot-Container schickte bei jeder
+  Anmeldung `LIST`. Fiel das mit dem Anlegen eines Ordners im geteilten
+  Namensraum zusammen, beschädigte Dovecot 2.4.5 seinen Ordnerindex, und
+  Lastfall 60 scheiterte schon in der Vorbereitung. Der Healthcheck öffnet
+  jetzt nur die INBOX.
 
 ## [1.0.4] – 2026-11-29
 

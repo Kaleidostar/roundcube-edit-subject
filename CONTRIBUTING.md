@@ -334,6 +334,35 @@ Wiederholung mit dem Standardwert (Median 60 s) zeigen, wie stark die Zeiten
 von Lauf zu Lauf schwanken; das Ergebnis, kaum eine Bearbeitung gelingt, war
 dasselbe.
 
+#### Ordner anlegen im geteilten Namensraum
+
+Die Fälle 58 bis 60 legen ihren Ordner unter `Public/` an, bevor die 100
+Konten dort Mails einliefern. Am 29.11.2026 scheiterte Fall 60 einmal schon
+dabei: 36 der 100 Einlieferungen des Tests lehnte Dovecot ab, und es meldete
+`Corrupted mailbox list index /srv/vmail/_public/dovecot.list.index:
+duplicate GUID …`. Roundcube und das Plugin waren nicht beteiligt.
+
+Nachgestellt mit einem eigenen Probeskript (Ordner anlegen, dann 100 Konten
+gleichzeitig `APPEND`, je 60 Runden, Dovecot 2.4.5): Der Fehler entsteht,
+wenn sich ein anderer Prozess frisch anmeldet und `LIST` schickt, während der
+Ordner angelegt wird. Er findet den neuen Ordner im Dateisystem, aber noch
+nicht im gemeinsamen Ordnerindex, trägt ihn ein, und der Index hält den
+Ordner danach zweimal. Dovecot baut den Index neu auf; in der Zwischenzeit
+scheitern Befehle, unter dichter Last stürzten auch IMAP-Prozesse ab
+(`Panic`). Genau das tat der Healthcheck der Dovecot-Container alle 2 s. Er
+öffnet seitdem nur noch die INBOX (`SELECT INBOX`, `NOOP`).
+
+| Gleichzeitig zum Anlegen | Ergebnis |
+|---|---|
+| frische Anmeldungen mit `LIST` (wie der alte Healthcheck) | Fehler in Runde 3 |
+| frische Anmeldungen mit `SELECT INBOX` (7302 in 60 Runden) | keine Meldung von Dovecot |
+| eine offene Verbindung mit `LIST` (5977 in 60 Runden) | keine Meldung |
+| nichts, neuer Healthcheck | keine Meldung |
+
+Das Plugin legt keine Ordner an. Wer auf einem Server mit geteiltem
+Maildir-Namensraum Ordner anlegen lässt, während sich andere anmelden, kann
+diesen Fehler von Dovecot aber auch im Betrieb sehen.
+
 Was die Suite nicht zeigt: mehrere Webserver ohne gemeinsames
 Temp-Verzeichnis, andere IMAP-Server als Dovecot 2.4.5, Server mit
 Volltextsuche (dazu nur die Messungen oben), andere Datenbanken als
