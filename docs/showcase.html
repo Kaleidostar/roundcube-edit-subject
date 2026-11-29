@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>edit_subject für Roundcube</title>
-<meta name="description" content="Showcase zu edit_subject 1.0.3, einem Roundcube-Plugin, das den Betreff einer vorhandenen Mail ändert: Demo, Ablauf auf dem IMAP-Server, Testergebnisse, Installation.">
+<meta name="description" content="Showcase zu edit_subject 1.0.4, einem Roundcube-Plugin, das den Betreff einer vorhandenen Mail ändert: Demo, Ablauf auf dem IMAP-Server, Testergebnisse, Installation.">
 <style>
 :root {
   /* Aufbau: Kopf mit der These, darunter die Demo als Werkbank in zwei Spalten
@@ -415,7 +415,7 @@ h3 { margin: 0; font-size: 1.02rem; line-height: 1.3; font-weight: 700; }
 </svg>
 
 <header class="hero wrap">
-  <p class="eyebrow">Roundcube-Plugin · edit_subject 1.0.3</p>
+  <p class="eyebrow">Roundcube-Plugin · edit_subject 1.0.4</p>
   <h1>Den <span class="mark">Betreff</span> einer Mail nachträglich ändern</h1>
   <p class="lead">Eine Mail, die schon im Postfach liegt, bekommt einen neuen Betreff. Die Änderung steht in der Mail selbst und ist in jedem Mailprogramm sichtbar, nicht nur in Roundcube.</p>
   <p class="lead2">IMAP-Nachrichten lassen sich auf dem Server nicht verändern. Das Plugin legt deshalb eine geänderte Fassung im selben Ordner ab, prüft sie und löscht erst danach das Original.</p>
@@ -534,38 +534,40 @@ h3 { margin: 0; font-size: 1.02rem; line-height: 1.3; font-weight: 700; }
     <table class="results">
       <caption>Testergebnisse je Lauf</caption>
       <thead>
-        <tr><th scope="col">Lauf</th><th scope="col">Unit-Tests, PHP 8.4.28</th><th scope="col">Unit-Tests, PHP 8.1.34</th><th scope="col">Integration und Browser</th></tr>
+        <tr><th scope="col">Lauf</th><th scope="col">Unit-Tests, PHP 8.4.28</th><th scope="col">Unit-Tests, PHP 8.1.34</th><th scope="col">Unit-Tests, PHP 7.4.33</th><th scope="col">Integration und Browser</th></tr>
       </thead>
       <tbody>
-        <tr><th scope="row">Roundcube 1.7.6</th><td><span class="pass">211 von 211</span></td><td><span class="pass">211 von 211</span></td><td><span class="pass">131 von 131</span></td></tr>
-        <tr><th scope="row">Roundcube 1.6.21</th><td><span class="pass">211 von 211</span></td><td><span class="pass">211 von 211</span></td><td><span class="pass">130 von 130, 1 übersprungen*</span></td></tr>
-        <tr><th scope="row">Roundcube 1.7.6 mit <code>messages_cache</code></th><td><span class="pass">211 von 211</span></td><td><span class="pass">211 von 211</span></td><td><span class="pass">131 von 131</span></td></tr>
-        <tr class="zip-first"><th scope="row">Release-ZIP 1.0.3 unter 1.7.6</th><td class="na">entfällt</td><td class="na">entfällt</td><td><span class="pass">131 von 131</span></td></tr>
-        <tr><th scope="row">Release-ZIP 1.0.3 unter 1.6.21</th><td class="na">entfällt</td><td class="na">entfällt</td><td><span class="pass">130 von 130, 1 übersprungen*</span></td></tr>
+        <tr><th scope="row">Roundcube 1.7.6</th><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">143 von 143</span></td></tr>
+        <tr><th scope="row">Roundcube 1.6.21</th><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">142 von 142, 1 übersprungen*</span></td></tr>
+        <tr><th scope="row">Roundcube 1.4.15</th><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">142 von 142, 1 übersprungen*</span></td></tr>
+        <tr><th scope="row">Roundcube 1.7.6 mit <code>messages_cache</code></th><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">212 von 212</span></td><td><span class="pass">143 von 143</span></td></tr>
+        <tr class="zip-first"><th scope="row">Release-ZIP 1.0.4 unter 1.7.6</th><td class="na">entfällt</td><td class="na">entfällt</td><td class="na">entfällt</td><td><span class="pass">143 von 143</span></td></tr>
+        <tr><th scope="row">Release-ZIP 1.0.4 unter 1.6.21</th><td class="na">entfällt</td><td class="na">entfällt</td><td class="na">entfällt</td><td><span class="pass">142 von 142, 1 übersprungen*</span></td></tr>
+        <tr><th scope="row">Release-ZIP 1.0.4 unter 1.4.15</th><td class="na">entfällt</td><td class="na">entfällt</td><td class="na">entfällt</td><td><span class="pass">142 von 142, 1 übersprungen*</span></td></tr>
       </tbody>
     </table>
   </div>
   <div class="notes">
-    <p>* Den Plugin-Hook <code>message_delete</code> gibt es erst ab Roundcube 1.7, der Test dafür entfällt unter 1.6.21.</p>
-    <p>Stand 24.11.2026, Version 1.0.3. Die ersten drei Zeilen sind <code>make test-all</code> aus einem frischen Klon. In den letzten beiden ist der entpackte Inhalt des Release-ZIP das Plugin-Verzeichnis.</p>
-    <p>Testumgebung: Dovecot 2.4.5 in drei Varianten (mit ACL-Ordnern, ohne UIDPLUS, mit 256 KiB Quota), Roundcube mit einem Testkit, das Speicherfehler simuliert, und Chromium über Playwright für die Oberfläche.</p>
+    <p>* Den Plugin-Hook <code>message_delete</code> gibt es erst ab Roundcube 1.7, der Test dafür entfällt unter 1.6.21 und 1.4.15.</p>
+    <p>Stand 29.11.2026, Version 1.0.4. Die ersten vier Zeilen sind <code>make test-all</code> aus einem frischen Klon. In den letzten drei ist der entpackte Inhalt des Release-ZIP das Plugin-Verzeichnis.</p>
+    <p>Testumgebung: Dovecot 2.4.5 in drei Varianten (mit ACL-Ordnern, ohne UIDPLUS, mit 256 KiB Quota), Roundcube mit einem Testkit, das Speicherfehler simuliert, und Chromium über Playwright für die Oberfläche. Roundcube 1.7.6 und 1.6.21 laufen dort mit PHP 8.4, Roundcube 1.4.15 mit PHP 7.4.</p>
   </div>
   <ul class="proofs">
-    <li><b>Große Mails</b>Die Mail liegt nie vollständig im Arbeitsspeicher. Bei 25 MB lag die Spitze in den Tests bei 6 MiB, das <code>memory_limit</code> der Images ist 64M.</li>
-    <li><b>Gegenprobe</b>Absichtlich in das Plugin eingebaute Fehler lassen die Tests scheitern. Ein grüner Lauf ist also kein Zufall der Testumgebung. Die Tests aus dem ersten Sicherheitsaudit scheitern gegen Version 1.0.0: 39 Unit-Testfälle, 16 von 20 Integrationstests und 3 von 4 Browsertests. Die Tests aus dem zweiten scheitern gegen Version 1.0.1: 42 Unit-Testfälle, ein weiterer hängt dort, dazu 7 von 12 Integrationstests und 2 von 2 Browsertests. Die Tests aus dem dritten scheitern gegen den Arbeitsstand vor dessen Korrekturen: 33 Unit-Testfälle und 4 von 4 Integrationstests.</li>
+    <li><b>Große Mails</b>Die Mail liegt nie vollständig im Arbeitsspeicher. Bei 25 MB lag die Spitze in den Tests bei 6 MiB, unter Roundcube 1.4.15 bei 2 MiB; das <code>memory_limit</code> der Images ist 64M. Roundcube 1.4 hält allerdings jede einzelne Zeile ganz im Speicher: Eine Mail mit einer Zeile von 30 MiB ließ sich dort nicht bearbeiten und blieb unverändert.</li>
+    <li><b>Gegenprobe</b>Absichtlich in das Plugin eingebaute Fehler lassen die Tests scheitern. Ein grüner Lauf ist also kein Zufall der Testumgebung. Die Tests aus dem ersten Sicherheitsaudit scheitern gegen Version 1.0.0: 39 Unit-Testfälle, 16 von 20 Integrationstests und 3 von 4 Browsertests. Die Tests aus dem zweiten scheitern gegen Version 1.0.1: 42 Unit-Testfälle, ein weiterer hängt dort, dazu 7 von 12 Integrationstests und 2 von 2 Browsertests. Die Tests aus dem dritten scheitern gegen den Arbeitsstand vor dessen Korrekturen: 33 Unit-Testfälle und 4 von 4 Integrationstests. Die Tests zu Roundcube 1.4 scheitern gegen Version 1.0.3: die Syntaxprüfung unter PHP 7.4, dazu unter Roundcube 1.4.15 106 von 124 Integrationstests und 15 von 19 Browsertests.</li>
   </ul>
 </section>
 
 <section class="wrap sec" aria-labelledby="h-install">
   <div class="sec-head">
     <h2 id="h-install">Installation</h2>
-    <p>Voraussetzungen: Roundcube 1.7 (getestet mit 1.7.6) oder 1.6 (getestet mit 1.6.21) mit dem Skin Elastic, PHP ab 8.1 und ein IMAP-Server mit UIDPLUS. Meldet der Server Zugriffsrechte (ACL), braucht das Konto im Ordner die Rechte <code>i</code>, <code>t</code> und <code>e</code>, bei Mails mit Markierungen zusätzlich <code>s</code> und <code>w</code>.</p>
+    <p>Voraussetzungen: Roundcube 1.7 (getestet mit 1.7.6), 1.6 (getestet mit 1.6.21) oder 1.4 (getestet mit 1.4.15) mit dem Skin Elastic, PHP ab 7.4 und ein IMAP-Server mit UIDPLUS. Meldet der Server Zugriffsrechte (ACL), braucht das Konto im Ordner die Rechte <code>i</code>, <code>t</code> und <code>e</code>, bei Mails mit Markierungen zusätzlich <code>s</code> und <code>w</code>.</p>
   </div>
   <ol class="install">
     <li><div>
       <p>Das ZIP im Verzeichnis <code>plugins/</code> der Roundcube-Installation entpacken. Es entsteht <code>plugins/edit_subject/</code>.</p>
       <div class="codeblock"><pre id="c1">cd /pfad/zu/roundcube/plugins
-unzip edit_subject-1.0.3.zip</pre><button type="button" class="copy" data-copy="c1">Kopieren</button></div>
+unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="c1">Kopieren</button></div>
     </div></li>
     <li><div>
       <p>Das Plugin in <code>config/config.inc.php</code> aktivieren:</p>
@@ -590,10 +592,10 @@ unzip edit_subject-1.0.3.zip</pre><button type="button" class="copy" data-copy="
 </main>
 
 <footer class="wrap foot">
-  <span>edit_subject 1.0.3</span>
+  <span>edit_subject 1.0.4</span>
   <span>Lizenz GPL-3.0-or-later</span>
   <span>© 2026 Kaleidostar</span>
-  <span>Stand 24.11.2026</span>
+  <span>Stand 29.11.2026</span>
 </footer>
 
 <script>
