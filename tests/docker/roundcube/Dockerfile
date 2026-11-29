@@ -2,8 +2,8 @@
 # runner. All supported bases are pinned here; RC_STAGE selects exactly one.
 ARG RC_STAGE=rc176
 
-FROM roundcube/roundcubemail:1.7.6-apache@sha256:47f63977a1a1bfe11909cdbe3fa20a0fbdb119dd63eb0b72590c02509f6b7399 AS rc176
-FROM roundcube/roundcubemail:1.6.21-apache@sha256:c3b4fe8503710f0ef77f4646940796825435d135769a1bc646142e66807f6181 AS rc1621
+FROM roundcube/roundcubemail:1.7.6-apache@sha256:a70c78b630dd451ffad076ffcbc49407edee83615b5dcdfcb99c4b6aefad9afa AS rc176
+FROM roundcube/roundcubemail:1.6.21-apache@sha256:a95467084d112d4000a33b0ff619776ff56add2412fc3167d0ac1e89b6b3d75c AS rc1621
 
 # There is no official image of 1.4.15, the last one of that series is
 # 1.4.13 (PHP 7.4). Its Roundcube is replaced by the release archive of
