@@ -186,7 +186,14 @@ Roundcube-Image nur Patch-Updates, weil die beiden Stufen bewusst die Reihen
 `Makefile`, `run-tests.sh` und `.github/workflows/tests.yml` nachgezogen ist.
 Für die PHP-Images der Unit-Tests schlägt Dependabot keinen Wechsel der Reihe
 vor, weil die Stufen bewusst PHP 8.4 und 8.1 testen; kein Test prüft dort die
-laufende PHP-Version, `tests/unit/run.sh` gibt sie nur aus.
+laufende PHP-Version, `tests/unit/run.sh` gibt sie nur aus. Auch für
+Playwright schlägt Dependabot keinen Wechsel der Reihe vor: Das Dockerfile des
+Runners legt Chromium und FFmpeg von Hand in der Revision ab, die zur
+Playwright-Version gehört (Adresse, Prüfsumme, Verzeichnis), und diese Zeilen
+zieht Dependabot nicht mit. Wer Playwright hebt, liest die Revision aus
+`browsers.json` des mitgelieferten Treibers und zieht das Dockerfile nach;
+1.65.2 braucht zusätzlich `libatomic1`. Auch ein Patch-Update kann eine neue
+Revision bringen, dann bleibt der Vorschlag rot.
 `test_00_environment.py` prüft die laufende Roundcube-Version, PHP nur auf die
 Hauptversion 8. Gemessen am 23.11.2026:
 

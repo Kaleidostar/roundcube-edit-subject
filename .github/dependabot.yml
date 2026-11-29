@@ -47,3 +47,14 @@ updates:
     directory: /tests/docker/runner
     schedule:
       interval: monthly
+    # Das Dockerfile des Runners legt Chromium und FFmpeg von Hand in der
+    # Revision ab, die zu dieser Playwright-Version gehört (Adresse,
+    # Prüfsumme, Verzeichnis); diese Zeilen zieht Dependabot nicht mit. Den
+    # Wechsel einer Reihe macht deshalb ein Mensch, zusammen mit dem
+    # Dockerfile. Auch ein Patch-Update kann eine neue Revision bringen
+    # (1.65.0 hatte 1254, 1.65.1 hat 1255); dann bleibt der Vorschlag rot.
+    ignore:
+      - dependency-name: playwright
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor

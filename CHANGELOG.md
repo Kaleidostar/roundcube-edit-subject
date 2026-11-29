@@ -14,6 +14,10 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 - Für die PHP-Images der Unit-Tests schlägt Dependabot keinen Wechsel der
   Reihe mehr vor. Vorher wollte es die Stufen für PHP 8.4 und 8.1 beide auf
   8.6 heben.
+- Für Playwright im Test-Runner schlägt Dependabot keinen Wechsel der Reihe
+  mehr vor. Vorher wollte es 1.64.1 auf 1.65.2 heben; damit baute der Runner
+  nicht mehr, weil der Treiber von 1.65.2 `libatomic1` braucht und das
+  Dockerfile Chromium in der Revision für 1.64 ablegt.
 
 ## [1.0.3] – 2026-11-24
 
