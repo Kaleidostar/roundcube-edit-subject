@@ -14,24 +14,28 @@ x-dovecot: &dovecot
     timeout: 5s
     retries: 30
 
+# Dovecot reads conf.d/*.conf in the order of the file names. The settings of
+# the tests have to come after those of the image (its fts.conf turns full
+# text search on), hence the names that sort last. run-tests.sh checks the
+# result with "doveconf -n".
 services:
   dovecot:
     <<: *dovecot
     volumes:
-      - ./dovecot/common.conf:/etc/dovecot/conf.d/90-edit-subject-common.conf:ro
-      - ./dovecot/main.conf:/etc/dovecot/conf.d/91-edit-subject-main.conf:ro
+      - ./dovecot/common.conf:/etc/dovecot/conf.d/zz-edit-subject-10-common.conf:ro
+      - ./dovecot/main.conf:/etc/dovecot/conf.d/zz-edit-subject-20-main.conf:ro
 
   dovecot-nouidplus:
     <<: *dovecot
     volumes:
-      - ./dovecot/common.conf:/etc/dovecot/conf.d/90-edit-subject-common.conf:ro
-      - ./dovecot/nouidplus.conf:/etc/dovecot/conf.d/91-edit-subject-nouidplus.conf:ro
+      - ./dovecot/common.conf:/etc/dovecot/conf.d/zz-edit-subject-10-common.conf:ro
+      - ./dovecot/nouidplus.conf:/etc/dovecot/conf.d/zz-edit-subject-20-nouidplus.conf:ro
 
   dovecot-quota:
     <<: *dovecot
     volumes:
-      - ./dovecot/common.conf:/etc/dovecot/conf.d/90-edit-subject-common.conf:ro
-      - ./dovecot/quota.conf:/etc/dovecot/conf.d/91-edit-subject-quota.conf:ro
+      - ./dovecot/common.conf:/etc/dovecot/conf.d/zz-edit-subject-10-common.conf:ro
+      - ./dovecot/quota.conf:/etc/dovecot/conf.d/zz-edit-subject-20-quota.conf:ro
 
   roundcube:
     build:

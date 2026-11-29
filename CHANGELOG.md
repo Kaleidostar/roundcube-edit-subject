@@ -6,6 +6,37 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- Lasttests mit 100 gleichzeitigen Nutzern (`make test-load`, Testfälle 54
+  bis 60): Speichern im selben Augenblick, Dauerbetrieb, mehrere Tabs je
+  Konto, ein geteilter Ordner, dieselbe Mail für alle, gescheiterte
+  Bearbeitungen mitten unter gelungenen. Wie viele Anfragen auf dem Server
+  gleichzeitig liefen, schreibt das Testkit mit; ein Tor hält alle
+  Bearbeitungen mitten im Ablauf an. Der Bestand der Postfächer wird auch
+  nach gescheiterten Bearbeitungen geprüft. Die Lastumgebung nutzt
+  PostgreSQL, hält 120 Apache-Prozesse vor und hat einen Namensraum, den sich
+  alle Konten teilen.
+
+### Geändert
+
+- README: Bei gleichzeitiger Bearbeitung derselben Mail in einem geteilten
+  Ordner kann die zweite von zwei verbleibenden Fassungen die Löschmarkierung
+  tragen, die die erste Bearbeitung dem Original gesetzt hatte. Gefunden mit
+  den Lasttests.
+- README: Führt der Server zu einem freigegebenen Ordner einen Volltextindex,
+  können gleichzeitige Bearbeitungen vieler Nutzer dort länger auf den Server
+  warten als Roundcube; das Plugin meldet dann einen unsicheren Ausgang und
+  entfernt nichts weiter. Gemessen mit Dovecot 2.4.5 und `fts-flatcurve`,
+  gefunden mit den Lasttests.
+
+### Behoben
+
+- Testumgebung: Die Volltextsuche des Dovecot-Images war entgegen
+  `tests/docker/dovecot/common.conf` eingeschaltet, weil die Datei vor der
+  `fts.conf` des Images geladen wurde. Sie ist jetzt aus; `run-tests.sh`
+  prüft das nach dem Start mit `doveconf -n`.
+
 ## [1.0.4] – 2026-11-29
 
 Roundcube 1.4.15 und PHP 7.4 kommen als unterstützte Umgebung hinzu. Am Ablauf

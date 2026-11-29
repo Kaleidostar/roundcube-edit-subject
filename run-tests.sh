@@ -9,6 +9,8 @@
 #   RC_TAG=1.4.15-apache ./run-tests.sh     Roundcube 1.4.15 (PHP 7.4)
 #   MESSAGES_CACHE=1 ./run-tests.sh         mit messages_cache
 #   ./run-tests.sh -k quota                 weitere Argumente gehen an pytest
+#   LOAD=1 ./run-tests.sh                   stattdessen die Lasttests (tests/load)
+#                                           mit LOAD_USERS Nutzern, sonst 100
 #
 # Bewusst ohne "set -e": das Aufräumen muss auch nach Fehlern laufen.
 set -u
@@ -16,6 +18,8 @@ cd "$(dirname "$0")" || exit 1
 
 export RC_TAG="${RC_TAG:-1.7.6-apache}"
 export MESSAGES_CACHE="${MESSAGES_CACHE:-0}"
+LOAD="${LOAD:-0}"
+export LOAD_USERS="${LOAD_USERS:-100}"
 case "$RC_TAG" in
     1.7.6-apache)
         RC_STAGE='rc176'
@@ -34,6 +38,12 @@ esac
 export RC_STAGE
 project="es-test-$(printf '%s-%s' "$RC_TAG" "$MESSAGES_CACHE" | tr -c 'a-z0-9' '-')-$$"
 compose=(docker compose --project-name "$project" --file tests/docker/compose.yml)
+what="Roundcube $RC_TAG, messages_cache=$MESSAGES_CACHE"
+if [ "$LOAD" = 1 ]; then
+    # ein Ordner, den sich alle Konten teilen, und die Zahl der Nutzer
+    compose+=(--file tests/docker/compose.load.yml)
+    what="Lasttests mit $LOAD_USERS Nutzern, $what"
+fi
 status=0
 
 cleanup() {
@@ -72,9 +82,9 @@ cleanup() {
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        echo "== Ergebnis: alle Tests grün (Roundcube $RC_TAG, messages_cache=$MESSAGES_CACHE)"
+        echo "== Ergebnis: alle Tests grün ($what)"
     else
-        echo "== Ergebnis: FEHLGESCHLAGEN (Roundcube $RC_TAG, messages_cache=$MESSAGES_CACHE)"
+        echo "== Ergebnis: FEHLGESCHLAGEN ($what)"
     fi
 }
 trap 'cleanup; exit "$status"' EXIT
@@ -88,18 +98,61 @@ if ! "${compose[@]}" --profile unit --profile runner build --quiet; then
     exit
 fi
 
-step "Syntaxprüfung und Unit-Tests unter PHP 8.4"
-"${compose[@]}" run --rm --no-deps phpunit || status=1
-step "Syntaxprüfung und Unit-Tests unter PHP 8.1"
-"${compose[@]}" run --rm --no-deps phpunit81 || status=1
-step "Syntaxprüfung und Unit-Tests unter PHP 7.4"
-"${compose[@]}" run --rm --no-deps phpunit74 || status=1
+if [ "$LOAD" != 1 ]; then
+    step "Syntaxprüfung und Unit-Tests unter PHP 8.4"
+    "${compose[@]}" run --rm --no-deps phpunit || status=1
+    step "Syntaxprüfung und Unit-Tests unter PHP 8.1"
+    "${compose[@]}" run --rm --no-deps phpunit81 || status=1
+    step "Syntaxprüfung und Unit-Tests unter PHP 7.4"
+    "${compose[@]}" run --rm --no-deps phpunit74 || status=1
+fi
 
 step "Dovecot und Roundcube starten, auf Healthchecks warten"
 if ! "${compose[@]}" up --detach --wait --wait-timeout 180 \
         dovecot dovecot-nouidplus dovecot-quota roundcube; then
     "${compose[@]}" logs --no-color --tail 80
     status=1
+    exit
+fi
+
+# Die Volltextsuche des Dovecot-Images muss aus sein (tests/docker/dovecot/
+# common.conf). Ob das wirkt, hängt an der Reihenfolge, in der Dovecot die
+# Dateien in conf.d liest; bis zum 29.11.2026 wirkte es nicht, und kein Test
+# zeigte es. Eine Abfrage, die scheitert, zählt nicht als "aus".
+for service in dovecot dovecot-nouidplus dovecot-quota; do
+    effective=$("${compose[@]}" exec -T "$service" doveconf -n 2>&1)
+    effective_rc=$?
+    if [ "$effective_rc" -ne 0 ] \
+            || [ "$(printf '%s\n' "$effective" | grep -cE '^[[:space:]]*fts(_flatcurve)? = no$')" -ne 2 ]; then
+        echo "FEHLER: $service lädt die Volltextsuche, oder doveconf -n ließ sich nicht befragen:" >&2
+        printf '%s\n' "$effective" | grep -E 'fts|rror' | head -5 >&2
+        status=1
+        exit
+    fi
+done
+
+if [ "$LOAD" = 1 ]; then
+    step "$what"
+    if ! "${compose[@]}" run --rm runner python3 -m pytest load "$@"; then
+        status=1
+        echo "-- letzte Zeilen von Roundcube, Dovecot und PostgreSQL:"
+        "${compose[@]}" logs --no-color --tail 40 roundcube dovecot db
+    fi
+
+    # Die Tests sehen nur Roundcubes Fehlerlog. Abstürze, erschöpfte Grenzen,
+    # lange Sperren und einen vollen Datenträger melden Dovecot, Apache und
+    # PostgreSQL in ihrer eigenen Ausgabe. Ein gesunder Lauf schreibt dort
+    # keine dieser Zeilen (PostgreSQL: nur die Stufe LOG, gemessen am
+    # 29.11.2026).
+    trouble=$("${compose[@]}" logs --no-color dovecot roundcube db 2>&1 \
+        | grep -E ' (Error|Fatal|Panic|Warning): |_limit \([0-9]+\) reached|Maximum number of connections|exit signal|PHP Fatal|\[php:(error|crit|alert|emerg)\]| (ERROR|FATAL|PANIC):  |No space left on device')
+    if [ -n "$trouble" ]; then
+        echo "-- Dovecot, Apache oder PostgreSQL melden Störungen ($(printf '%s\n' "$trouble" | wc -l) Zeilen, die ersten):"
+        printf '%s\n' "$trouble" | head -20 | cut -c1-300
+        status=1
+    else
+        echo "-- Dovecot, Apache und PostgreSQL: keine Fehler, keine Warnungen, keine erschöpften Grenzen"
+    fi
     exit
 fi
 

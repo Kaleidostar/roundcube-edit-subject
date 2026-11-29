@@ -42,6 +42,16 @@ updates:
     directory: /tests/docker/runner
     schedule:
       interval: monthly
+  - package-ecosystem: docker
+    directory: /tests/docker/postgres
+    schedule:
+      interval: monthly
+    # Datenbank der Lasttests. Eine neue Hauptversion nimmt ein Mensch,
+    # nach einem Lauf von "make test-load-all".
+    ignore:
+      - dependency-name: postgres
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: composer
     directory: /tests/docker/phpunit
     schedule:

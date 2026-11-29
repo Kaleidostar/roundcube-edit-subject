@@ -40,6 +40,9 @@ make test-14      # Roundcube 1.4.15 (PHP 7.4)
 make test-cache   # Roundcube 1.7.6 mit messages_cache
 make test-all     # alle vier Läufe
 ./run-tests.sh -k quota   # weitere Argumente gehen an pytest
+make test-load       # Lasttests: 100 gleichzeitige Nutzer, Roundcube 1.7.6
+make test-load-all   # Lasttests gegen 1.7.6, 1.6.21 und 1.4.15
+LOAD=1 LOAD_USERS=20 ./run-tests.sh   # Lasttests mit weniger Nutzern
 ```
 
 `run-tests.sh` baut die Images, startet die Dienste und wartet per Healthcheck
@@ -53,12 +56,15 @@ Runner mit Chromium. Das dauert je nach Leitung einige Minuten.
 | Syntax und Unit-Tests | PHPUnit unter PHP 8.4, 8.1 und 7.4 | Header-Funktion, Ablauf gegen simulierten Speicher, Auswertung der FETCH-Antworten |
 | Integration | pytest, requests, imaplib | Ablauf über Roundcubes HTTP-Schnittstelle gegen Dovecot 2.4.5 |
 | Browser | Playwright, Chromium | Menü, Dialog, Liste, Mailansicht, eigenes Fenster, Suche, Threads |
+| Last | pytest, requests, imaplib, je Nutzer ein Thread | 100 Konten gleichzeitig über Roundcubes HTTP-Schnittstelle; eigener Lauf, siehe „Lasttests“ |
 
 Die Testumgebung besteht aus drei Dovecot-Instanzen: dem Hauptserver mit
 ACL-Ordnern, einem Server ohne UIDPLUS und einem mit 256 KiB Quota. Dazu kommt
 Roundcube mit einem Testkit-Plugin, das Speicherfehler simuliert. Den Zustand
 auf dem Server prüfen die Tests nie über Roundcube, sondern über eine eigene
-IMAP-Verbindung.
+IMAP-Verbindung. Die Volltextsuche, die das Dovecot-Image mitbringt, ist in
+allen drei Instanzen abgeschaltet; `run-tests.sh` prüft das nach dem Start
+(siehe „Volltextsuche und geteilte Ordner“).
 
 Derselbe Roundcube-Container ist unter mehreren Hostnamen erreichbar, jeder
 wählt ein Szenario (`tests/docker/roundcube/config/edit_subject_tests.php`):
@@ -90,7 +96,8 @@ Unit-Tests stehen
 in `tests/unit/StorageTest.php` und am Ende von `EngineTest.php` und
 `HeaderTest.php`. Fall 53 stammt aus der Prüfung mit Roundcube 1.4.15 vom
 29.11.2026; er hält ein Verhalten fest, an dem das Plugin nichts ändern
-musste.
+musste. Die Fälle 54 bis 60 sind die Lasttests; sie laufen nicht mit
+`make test-all`, sondern mit `make test-load`.
 
 | Nr. | Stufe | Geprüft wird |
 |---|---|---|
@@ -147,6 +154,168 @@ musste.
 | 51 | Unit | Kopie mit fremden Flags (`\Deleted`) oder falschem Körper (SHA-256): zurückgenommen; die Meldung passt zum Zustand des Originals; ist das Original fort und die Kopie unbekannt, heißt es „unbekannt“ |
 | 52 | Unit | Server sendet mehr Körper als angekündigt: höchstens ein Byte mehr in der Temp-Datei, Abbruch, auch wenn Roundcube den Körper zeilenweise schreibt (1.4); `flock` ohne Wirkung ergibt ein Problem mit der Temp-Datei samt Logeintrag, keine Meldung über eine laufende Bearbeitung |
 | 53 | Integration | Körper endet mit einer Zeile wie eine IMAP-Antwort (`* BYE`, `* BAD`, `* n FETCH`, Befehlskennzeichen), mit und ohne LITERAL+: Die Mail wird bearbeitet oder bleibt unverändert, nie verloren oder doppelt, Nachbarn mit `\Deleted` bleiben; unter Roundcube 1.4 lehnt das Plugin bei `* BYE` ab, ohne LITERAL+ auch bei `* BAD` und beim Kennzeichen des Abrufs |
+| 54 | Last | Alle Nutzer speichern im selben Augenblick, dreimal, je eine andere Mail: alle erfolgreich, mindestens 80 % laufen auf dem Server gleichzeitig |
+| 55 | Last | Alle Bearbeitungen stehen gleichzeitig mitten im Ablauf (Kopie abgelegt, Original noch da) und gehen gemeinsam weiter: alle erfolgreich |
+| 56 | Last | Dauerbetrieb: jeder Nutzer listet, lädt und speichert achtmal mit Pausen auf vier Mails, sodass Mails mehrfach bearbeitet werden: alle erfolgreich |
+| 57 | Last | Drei Tabs je Konto speichern gleichzeitig verschiedene Mails: genau eine Bearbeitung je Konto läuft, die anderen bekommen die Meldung über eine laufende Bearbeitung, ändern nichts und gelingen beim zweiten Versuch |
+| 58 | Last | Alle Nutzer in einem geteilten Ordner, jeder an eigenen Mails, erst im selben Augenblick, dann gleichzeitig mitten im Ablauf: alle erfolgreich, jedes Löschen trifft genau eine UID |
+| 59 | Last | Alle Nutzer speichern dieselbe Mail im selben Augenblick: nie verloren; es bleibt eine Fassung oder es bleiben zwei, und was die Nutzer gemeldet bekommen, liegt im Ordner; eine Fassung ohne zusätzliches `\Deleted` bleibt |
+| 60 | Last | Im geteilten Ordner kommt bei jedem vierten Nutzer die Kopie beschädigt an (Testkit), und alle stehen gleichzeitig mitten im Ablauf: Diese Bearbeitungen werden abgelehnt, nehmen ihre Kopie zurück und lassen ihre Mail unverändert, die übrigen gelingen; jedes Löschen und jeder Rückbau trifft genau eine UID |
+
+### Lasttests
+
+`make test-load` (oder `LOAD=1 ./run-tests.sh`) startet die Umgebung zusätzlich
+mit `tests/docker/compose.load.yml` und führt `tests/load` aus. 100 Konten
+arbeiten gleichzeitig über Roundcubes HTTP-Schnittstelle, so wie der Dialog es
+tut: Betreff laden, speichern. Die Zahl stellt `LOAD_USERS` ein. Jedes Konto
+hat eine eigene Roundcube-Sitzung und eine eigene IMAP-Verbindung für die
+Prüfungen. Browser laufen dabei keine.
+
+Die Umgebung weicht an drei Stellen von der der übrigen Tests ab, und nur in
+diesen Läufen:
+
+- PostgreSQL 17.12 statt SQLite für Roundcubes Datenbank, in der auch die
+  Sitzungen liegen. Mit SQLite antwortete Roundcube 1.4.15 bei 100
+  gleichzeitigen Anfragen mit `database is locked` (396 Einträge im
+  Fehlerlog, keiner vom Plugin). Roundcube 1.6.21 und 1.7.6 schalten SQLite in
+  den WAL-Modus und kamen damit durch.
+- Apache hält 120 Prozesse vor (`tests/docker/roundcube/load/mpm_prefork.conf`).
+  Die Images starten mit 5, und Apache legt nur schrittweise nach; eine Welle
+  von 100 Anfragen stand sonst großteils in der Warteschlange (unter 1.4.15
+  höchstens 18 gleichzeitig auf dem Server).
+- Dovecot bekommt einen Namensraum `Public/`, in dem jedes Konto Ordner
+  anlegen und alles tun darf, was das Plugin braucht
+  (`tests/docker/dovecot/public.conf`).
+
+Der Test-Client öffnet für jede Anfrage eine neue Verbindung. Apache schließt
+eine ungenutzte Verbindung nach 5 s; eine Anfrage, die in genau diesem
+Augenblick gesendet wird, bleibt ohne Antwort, und `requests` wiederholt ein
+POST nicht von selbst. Im ersten Probelauf ging so eine von 200 Anfragen
+verloren, ohne Apache zu erreichen.
+
+Was „gleichzeitig“ heißt, liest die Suite nicht am Client ab. Das Testkit
+schreibt für jede Anfrage des Plugins Beginn und Ende mit
+(`<konto>.timeline.jsonl`), und die Tests zählen daraus, wie viele Anfragen
+auf dem Server zur selben Zeit liefen. Wo es darauf ankommt, hält ein Tor jede
+Anfrage direkt nach ihrem APPEND an (Testkit-Option `wait_at_gate`), bis alle
+da sind: Kopie abgelegt, Original noch nicht gelöscht, Temp-Datei und Sperre
+vorhanden. Erst dann gehen alle weiter.
+
+Nach jedem Szenario wird jedes Postfach über IMAP geprüft: jede Mail genau
+einmal, mit dem Betreff ihrer letzten Bearbeitung, Körper, übrige Kopfzeilen,
+Flags und INTERNALDATE wie vorher, jeder Nachbar mit `\Deleted` noch da, sonst
+nichts. Der Bestand wird auch dann geprüft, wenn Bearbeitungen scheitern oder
+ohne Antwort bleiben. Ein roter Lauf sagt deshalb beides: welche
+Bearbeitungen scheiterten und ob jede Mail noch da ist; eine fehlende UID
+heißt verlorene Mail, eine unerwartete heißt liegengebliebene Kopie. Dazu gilt
+wie bei allen Tests: kein Eintrag im Fehlerlog von Roundcube, keine Temp- und
+keine Sperrdatei übrig. `run-tests.sh` durchsucht danach die Ausgabe von
+Dovecot, Apache und PostgreSQL nach Fehlern, Warnungen, Abstürzen,
+erschöpften Grenzen und vollem Datenträger; ein gesunder Lauf schreibt dort
+nichts davon.
+
+Fall 60 lässt Bearbeitungen absichtlich scheitern, mitten unter denen, die
+gelingen: Für jeden vierten Nutzer hängt das Testkit der Kopie ein Byte an
+(Host `rc-sim`). Das Plugin findet die Kopie falsch, nimmt sie zurück und
+behält das Original, während die anderen im selben Ordner ihr Original
+löschen.
+
+Gemessen am 29.11.2026 mit 100 Nutzern, alle Container auf einem
+Arbeitsplatzrechner (12 Kerne, 62 GB RAM), auf dem zur selben Zeit anderes
+lief; die Zeiten sind Anhaltswerte. Alle drei Läufe grün, je 9 Tests in 85 bis
+87 s:
+
+| | Roundcube 1.7.6 | 1.6.21 | 1.4.15 |
+|---|---|---|---|
+| 100 Konten anlegen und anmelden | 2,9 s | 3,0 s | 2,8 s |
+| Fall 54: von 100 Bearbeitungen einer Welle gleichzeitig auf dem Server | 100 | 100 | 100 |
+| Fall 54: Dauer einer Bearbeitung, Median / 95 % / längste | 0,65 / 1,02 / 1,07 s | 0,67 / 1,02 / 1,10 s | 0,60 / 0,98 / 1,07 s |
+| Fall 56: 800 Bearbeitungen in | 21,7 s | 22,0 s | 21,3 s |
+| Fall 56: höchstens gleichzeitig auf dem Server | 80 | 80 | 74 |
+| Fall 56: Median / 95 % / längste | 0,87 / 0,93 / 0,98 s | 0,87 / 0,94 / 1,01 s | 0,85 / 0,92 / 1,01 s |
+| Fall 57: je Konto durchgelassen / abgelehnt und im zweiten Versuch gelungen | 100 / 200 | 100 / 200 | 100 / 200 |
+| Fall 58, geteilter Ordner: Median / 95 % / längste | 2,59 / 3,14 / 3,15 s | 3,03 / 3,49 / 3,54 s | 2,45 / 3,11 / 3,15 s |
+| Fall 59, dieselbe Mail, fünf Durchgänge: eine Fassung / zwei Fassungen | 4 / 1 | 5 / 0 | 5 / 0 |
+| Fall 60: abgelehnt und zurückgenommen / gelungen | 25 / 75 | 25 / 75 | 25 / 75 |
+
+Im geteilten Ordner dauert eine Bearbeitung etwa viermal so lang wie im
+eigenen Postfach: 100 Verbindungen schreiben in denselben Ordner und warten
+auf dessen Sperre. Im Fall 59 gewinnt die Bearbeitung, die das Original
+zuerst ersetzt; von den übrigen 99 finden fast alle die Mail nicht mehr vor
+(`errornotfound`), einzelne nehmen ihre Kopie zurück (`errorchanged`) oder
+können das Original nicht mehr lesen (`errorfetch`). Über alle
+protokollierten Läufe dieses Tages blieben in 10 von 95 Durchgängen zwei
+Fassungen, in den übrigen eine; verloren ging die Mail in keinem.
+
+Gegenproben vom 29.11.2026, je auf einer Kopie des Arbeitsbaums mit einem
+absichtlichen Fehler; die Suite erkannte alle:
+
+- Sperre je Konto ohne Wirkung: Fall 57 scheitert, mehr als eine Bearbeitung
+  je Konto kommt durch.
+- Löschen ohne UID (ein `EXPUNGE` für den ganzen Ordner): In 100 von 100
+  Postfächern fehlt der Nachbar mit `\Deleted`.
+- Eine Temp-Datei für alle Anfragen: Körper weichen ab.
+- Ergebnis der Kopieprüfung ignoriert: Fall 60 scheitert, die beschädigte
+  Kopie hat das Original ersetzt (Körper weicht ab), und der erwartete
+  Logeintrag fehlt.
+- Rückbau der Kopie ausgelassen: Fall 60 scheitert an den liegengebliebenen
+  Kopien (unerwartete UIDs, keine fehlende).
+- Ein Nutzer, dessen drei Bearbeitungen im Fall 54 scheitern: Der Lauf meldet
+  „3 of 300 edits failed“ und dazu, dass der Bestand vollständig ist.
+
+#### Volltextsuche und geteilte Ordner
+
+Das Dovecot-Image bringt eine Volltextsuche mit (`fts-flatcurve`,
+`fts_autoindex = yes`). Jede abgelegte Mail wird sofort indexiert, und was
+gelöscht wird, trägt die IMAP-Verbindung, die den Ordner gerade abgleicht,
+selbst aus dem Index aus. In einem Ordner, den sich Konten teilen, ist das ein
+Index mit einer Schreibsperre für alle.
+
+`tests/docker/dovecot/common.conf` schaltet die Volltextsuche ab; sie gehört
+nicht zum Prüfling. Bis zum 29.11.2026 wirkte das nicht: Dovecot liest die
+Dateien in `conf.d` in der Reihenfolge ihrer Namen, die Datei war als `90-…`
+eingehängt und wurde vor der `fts.conf` des Images gelesen. Alle Tests liefen
+bis dahin mit Volltextsuche. Seitdem sind die Dateien der Tests als `zz-…`
+eingehängt, und `run-tests.sh` bricht ab, wenn `doveconf -n` in einer der drei
+Instanzen nicht `fts = no` und `fts_flatcurve = no` zeigt. Vorher und nachher
+verglichen, unterscheidet sich die wirksame Konfiguration nur in diesen beiden
+Zeilen.
+
+Gemessen am 29.11.2026 mit Roundcube 1.7.6 und 100 Nutzern, jeweils mit
+eingeschalteter Volltextsuche:
+
+- Eigene Postfächer: unauffällig. Die Fälle 54 bis 57 waren in allen Läufen
+  grün. Auch mit Mails von 156 KiB brauchten 100 gleichzeitige Bearbeitungen
+  nach der Freigabe des Tors 0,4 bis 1,5 s, und Dovecot meldete nichts.
+- Geteilter Ordner, Mails der Suite (bis 40 KiB): Fall 58 brauchte im Median
+  6,0 bis 15,1 s statt 2,6 s. Fall 60 scheiterte in einem von fünf Läufen: 62
+  von 100 Bearbeitungen konnten ihren letzten Schritt nicht bestätigen.
+- Geteilter Ordner, Mails von 156 KiB (eigenes Probeskript, Ablauf wie Fall
+  60): 90 von 100 Bearbeitungen konnten ihren letzten Schritt nicht
+  bestätigen; fertig waren die Anfragen im Median 182 s nach der Freigabe,
+  die letzte nach 306 s. Mit 485 KiB: 93 von 100, im Median nach 60 s; dabei
+  ging zusätzlich dem Indexer der Speicher aus.
+
+Dovecot meldete dabei `fts-flatcurve: DB (RW, current.…) was locked for over
+60 seconds`, `Locking transaction log file … took 61 seconds` und `Timeout
+(180s) while waiting for lock for transaction log file`. Roundcube wartet in
+der Voreinstellung 60 s auf eine Antwort des Servers (`imap_timeout = 0`, PHP
+`default_socket_timeout = 60`). Das Plugin meldete dann `erroruncertain` (das
+Löschen des Originals ließ sich nicht bestätigen, die neue Fassung bleibt)
+oder `errorbothexist` (die beschädigte Kopie ließ sich nicht bestätigt
+entfernen). In den beiden Messungen mit größeren Mails wurde der Ordner
+danach vollständig gelesen: Keine Mail fehlte, alle 100 Nachbarn mit
+`\Deleted` waren da. Bei 47 und bei 70 von 100 Nutzern lag neben der neuen
+Fassung noch das Original, zum Löschen markiert.
+
+Ohne Volltextsuche dieselbe Welle mit Mails von 485 KiB: 0,1 bis 0,7 s, keine
+Meldung von Dovecot.
+
+Was die Suite nicht zeigt: mehrere Webserver ohne gemeinsames
+Temp-Verzeichnis, andere IMAP-Server als Dovecot 2.4.5, Server mit
+Volltextsuche (dazu nur die Messungen oben), andere Datenbanken als
+PostgreSQL, echte Browser. Sie läuft weder mit `make test-all` noch im
+Workflow `Tests`.
 
 ### Mit laufender Umgebung entwickeln
 
@@ -198,6 +367,7 @@ Docker-, Composer-, Python- und GitHub-Actions-Manifeste; für das
 Roundcube-Image nur Patch-Updates, weil die drei Stufen bewusst die Reihen
 1.4, 1.6 und 1.7 testen. Auch ein Patch-Update bleibt rot, bis `RC_TAG` in
 `Makefile`, `run-tests.sh` und `.github/workflows/tests.yml` nachgezogen ist.
+Für das PostgreSQL-Image der Lasttests schlägt es keine neue Hauptversion vor.
 Für die PHP-Images der Unit-Tests schlägt Dependabot keinen Wechsel der Reihe
 vor, weil die Stufen bewusst PHP 8.4, 8.1 und 7.4 testen; kein Test prüft dort
 die laufende PHP-Version, `tests/unit/run.sh` gibt sie nur aus. Auch für
@@ -218,6 +388,7 @@ Reihe: 7.4 unter Roundcube 1.4, sonst die Hauptversion 8. Gemessen am
 | Roundcube-Stufe `1.4.15-apache` (Image `1.4.13-apache` mit dem Archiv von 1.4.15) | PHP 7.4.27, PCRE 10.35, `pcre.jit=1`, Debian 11 |
 | PHPUnit-Images | PHP 8.4.28 mit PCRE 10.44 und PHP 8.1.34 mit PCRE 10.39, beide PHPUnit 10.5.67; PHP 7.4.33 mit PCRE 10.35 und PHPUnit 9.6.39 |
 | IMAP-Server | Dovecot 2.4.5 |
+| Datenbank der Lasttests (`postgres:17-alpine`, gemessen am 29.11.2026) | PostgreSQL 17.12 |
 | Runner | Python 3.12.16, pytest 9.0.3, requests 2.33.0, Playwright 1.64.1 mit Chromium 156.0.8078.4 |
 
 Für Roundcube 1.4.15 gibt es kein offizielles Docker-Image; das letzte der

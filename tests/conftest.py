@@ -131,13 +131,18 @@ def _global_checks(request):
     """No error log entries and no plugin temp files after any test.
 
     Tests that expect a logged error declare it with
-    @pytest.mark.expect_errorlog("regex").
+    @pytest.mark.expect_errorlog("regex"). Where the outcome of a race
+    decides whether an entry is written, @pytest.mark.allow_errorlog("regex")
+    lets it pass without asking for it.
     """
     offset = errorlog_size()
     yield
     leftovers = plugin_temp_files()
     assert not leftovers, f"temp files left behind: {leftovers}"
     new = without_cache_race(errorlog_since(offset))
+    allowed = [p for mark in request.node.iter_markers("allow_errorlog") for p in mark.args]
+    if allowed:
+        new = "".join(l for l in new.splitlines(keepends=True) if not any(re.search(p, l) for p in allowed))
     marker = request.node.get_closest_marker("expect_errorlog")
     if marker is None:
         assert new == "", f"unexpected Roundcube error log entries:\n{new}"
@@ -153,3 +158,4 @@ def _global_checks(request):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "expect_errorlog(pattern): test expects matching error log entries")
+    config.addinivalue_line("markers", "allow_errorlog(pattern): matching error log entries may occur")

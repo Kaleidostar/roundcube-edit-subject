@@ -290,9 +290,14 @@ in der Sprache des Nutzers (Deutsch und Englisch).
   Mails betreffen. Die Sperre dafür liegt im Temp-Verzeichnis und gilt je
   Konto und Host. Teilen sich mehrere Webserver kein Temp-Verzeichnis oder
   bearbeiten zwei Konten dieselbe Mail in einem freigegebenen Ordner, gilt
-  die Bearbeitung, die das Original zuerst ersetzt; die andere nimmt ihre
-  Kopie zurück und meldet das. Nur wenn beide in denselben Millisekunden
-  löschen, bleiben zwei Fassungen.
+  die Bearbeitung, die das Original zuerst ersetzt; die andere findet die
+  Mail nicht mehr vor oder nimmt ihre Kopie zurück und meldet das. Nur wenn
+  beide in denselben Millisekunden löschen, bleiben zwei Fassungen, und beide
+  Nutzer bekommen die Erfolgsmeldung. Die zweite Fassung kann dabei die
+  Löschmarkierung tragen, die die erste Bearbeitung dem Original gerade
+  gesetzt hatte. In den Lasttests speicherten 100 Konten dieselbe Mail im
+  selben Augenblick: In 10 von 95 Durchgängen blieben zwei Fassungen, sonst
+  eine; verloren ging die Mail nie (29.11.2026).
 - **Andere Programme am selben Ordner:** Zwischen der letzten Prüfung und dem
   Löschen des Originals liegt der Löschbefehl selbst. Entfernt ein anderes
   Programm die Kopie genau dann, ist die Mail weg; das Plugin meldet das.
@@ -304,7 +309,26 @@ in der Sprache des Nutzers (Deutsch und Englisch).
 - **Freigegebene Ordner:** Für alle anderen Nutzer des Ordners ist die neue
   Fassung eine neue Mail. Was der Server je Nutzer führt, bei manchen Servern
   den Gelesen-Status, beginnt für sie neu. Regeln und Benachrichtigungen des
-  Servers, die auf neu abgelegte Mails reagieren, können auslösen.
+  Servers, die auf neu abgelegte Mails reagieren, können auslösen. Arbeiten
+  viele Nutzer zur selben Zeit im selben Ordner, dauert jede Bearbeitung
+  länger: Speicherten in der Testumgebung 100 Nutzer im selben Augenblick,
+  brauchte eine Bearbeitung im eigenen Postfach im Median 0,6 bis 0,7 s, im
+  gemeinsamen Ordner 2,5 bis 3,0 s (29.11.2026).
+- **Volltextsuche des Servers in freigegebenen Ordnern:** Führt der Server
+  zu einem Ordner einen Volltextindex, den er mit jeder abgelegten und
+  gelöschten Mail fortschreibt, schreiben alle Nutzer des Ordners in
+  denselben Index. Gemessen mit Dovecot 2.4.5, `fts-flatcurve` und
+  `fts_autoindex` (29.11.2026): Bearbeiteten 100 Nutzer zur selben Zeit Mails
+  im selben Ordner, wartete Dovecot 60 s und länger auf die Sperren des
+  Ordners und seines Index: in einem von fünf Läufen mit kleinen Mails und in
+  beiden Messungen mit größeren (156 und 485 KiB). Roundcube wartet in der
+  Voreinstellung 60 s auf den Server. Das Plugin
+  erfährt dann nicht, ob sein letzter Schritt angekommen ist, meldet einen
+  unsicheren Ausgang oder zwei vorhandene Fassungen und entfernt nichts
+  weiter. Verloren ging dabei keine Mail; bei bis zu 70 von 100 Nutzern lag
+  danach neben der neuen Fassung noch das Original, zum Löschen markiert.
+  Eigene Postfächer waren auch mit Volltextsuche unauffällig, ebenso der
+  gemeinsame Ordner ohne sie.
 - **Sehr große Kopfbereiche** (über 4 MiB oder über 20 000 Zeilen) bearbeitet
   das Plugin nicht. Dasselbe gilt für Mails oberhalb der konfigurierten
   Gesamtgrößengrenze von standardmäßig 64 MiB.
@@ -367,6 +391,23 @@ Teststufe setzt das Release-Archiv, per SHA-256 festgelegt, auf das Image
 
 ```bash
 make test-all    # Roundcube 1.7.6, 1.6.21, 1.4.15 und 1.7.6 mit messages_cache
+```
+
+Dazu kommen Lasttests mit 100 gleichzeitigen Nutzern. Alle speichern im selben
+Augenblick, arbeiten über längere Zeit nebeneinander, öffnen mehrere Tabs je
+Konto und teilen sich einen Ordner; nach jedem Szenario wird jedes Postfach
+über IMAP geprüft. Ergebnis vom 29.11.2026 unter Roundcube 1.7.6, 1.6.21 und
+1.4.15: Jede Bearbeitung, die gelingen musste, gelang; jede, die die Tests
+absichtlich scheitern ließen, ließ ihre Mail unverändert; keine Mail ging
+verloren. Zwei Fassungen blieben nur, wo alle 100 Nutzer dieselbe Mail im
+selben Augenblick speicherten (siehe „Gleichzeitige Bearbeitung“). Die
+Lastumgebung nutzt PostgreSQL für Roundcubes Datenbank: Mit SQLite antwortete
+Roundcube 1.4.15 bei dieser Last mit Datenbankfehlern. Die Volltextsuche des
+Dovecot-Images ist in der Testumgebung aus; was sie in einem gemeinsamen
+Ordner bewirkt, steht unter „Nebenwirkungen“.
+
+```bash
+make test-load-all    # Lasttests gegen Roundcube 1.7.6, 1.6.21 und 1.4.15
 ```
 
 Auf dem Rechner werden nur Docker und Docker Compose gebraucht. Einzelne Läufe,

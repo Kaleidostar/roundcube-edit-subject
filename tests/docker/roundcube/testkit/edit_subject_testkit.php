@@ -33,8 +33,16 @@
  *                       deleting them would do it (the APPEND answer stays)
  *   move_after_append_uids  right after the APPEND these messages are moved
  *                       to the folder move_to (default "Archiv")
+ *   wait_at_gate        name of a gate: right after the APPEND the request
+ *                       stays in the message_saved hook until the file
+ *                       <name>.open exists (at most 120 s). While it waits,
+ *                       <user>.waiting.<name> exists. The load tests use this
+ *                       to have many requests in the middle of the procedure
+ *                       at the same moment.
  * Observation: every APPEND from a file is recorded in
  *   /var/roundcube/testctl/<user>.observed.json
+ * and every request of the plugin with its start and end in
+ *   /var/roundcube/testctl/<user>.timeline.jsonl (one JSON object per line)
  */
 class edit_subject_testkit extends rcube_plugin
 {
@@ -64,6 +72,7 @@ class edit_subject_testkit extends rcube_plugin
                 . '; php=' . PHP_VERSION
                 . '; messages_cache=' . ($rcmail->config->get('messages_cache') ? 1 : 0)
                 . '; storage=' . $rcmail->config->get('storage_driver', 'imap')
+                . '; db=' . preg_replace('/:.*$/s', '', (string) $rcmail->config->get('db_dsnw'))
                 . '; imap_host=' . implode(',', (array) $imap_host)
                 . '; keep_original=' . ($rcmail->config->get('edit_subject_keep_original') ? 1 : 0)
                 . '; disabled_caps=' . implode(',', (array) $rcmail->config->get('imap_disabled_caps'))
@@ -81,6 +90,21 @@ class edit_subject_testkit extends rcube_plugin
                 edit_subject_testkit_ctl::observe([
                     'memory_peak' => memory_get_peak_usage(true),
                     'memory_limit' => ini_get('memory_limit'),
+                ]);
+            });
+        }
+
+        // when every request of the plugin started and ended (load tests)
+        if (strpos((string) $rcmail->action, 'plugin.edit_subject') === 0) {
+            $action = (string) $rcmail->action;
+            $started = (float) ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true));
+            register_shutdown_function(function () use ($action, $started) {
+                edit_subject_testkit_ctl::timeline([
+                    'event' => 'request',
+                    'action' => $action,
+                    'start' => $started,
+                    'end' => microtime(true),
+                    'pid' => getmypid(),
                 ]);
             });
         }
@@ -107,6 +131,12 @@ class edit_subject_testkit extends rcube_plugin
     {
         if (edit_subject_testkit_ctl::get('noop_in_saved_hook', false)) {
             rcmail::get_instance()->get_storage()->conn->execute('NOOP');
+        }
+
+        $gate = edit_subject_testkit_ctl::get('wait_at_gate', '');
+
+        if (is_string($gate) && $gate !== '') {
+            edit_subject_testkit_ctl::wait_at_gate($gate);
         }
 
         return $args;
@@ -161,6 +191,49 @@ class edit_subject_testkit_ctl
         $list = is_array($list) ? $list : [];
         $list[] = $entry;
         file_put_contents($file, json_encode($list), LOCK_EX);
+    }
+
+    /**
+     * One line per event, appended in one write: requests of the same user
+     * that end at the same moment must not lose each other's lines.
+     */
+    public static function timeline($entry)
+    {
+        if (!self::enabled()) {
+            return;
+        }
+
+        file_put_contents(self::base() . '.timeline.jsonl', json_encode($entry) . "\n", FILE_APPEND | LOCK_EX);
+    }
+
+    /**
+     * Stay here until the test opens the gate (or 120 s have passed).
+     */
+    public static function wait_at_gate($name)
+    {
+        if (!self::enabled()) {
+            return;
+        }
+
+        $name = preg_replace('/[^a-z0-9_-]/i', '_', $name);
+        $marker = self::base() . '.waiting.' . $name;
+        $open = self::DIR . '/' . $name . '.open';
+        $entered = microtime(true);
+
+        touch($marker);
+
+        while (microtime(true) - $entered < 120) {
+            clearstatcache(true, $open);
+
+            if (file_exists($open)) {
+                break;
+            }
+
+            usleep(20000);
+        }
+
+        @unlink($marker);
+        self::timeline(['event' => 'gate', 'gate' => $name, 'start' => $entered, 'end' => microtime(true), 'pid' => getmypid()]);
     }
 
     public static function uid_list($uids)

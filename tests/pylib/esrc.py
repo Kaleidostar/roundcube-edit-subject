@@ -69,7 +69,7 @@ class Response:
 
 
 class Roundcube:
-    def __init__(self, host, user, password="password", language="en-US"):
+    def __init__(self, host, user, password="password", language="en-US", keepalive=True):
         self.host = host
         self.base = f"http://{host}/"
         self.user = user
@@ -78,6 +78,13 @@ class Roundcube:
         # must never be picked up or forwarded.
         self.session.trust_env = False
         self.session.headers["Accept-Language"] = language
+        if not keepalive:
+            # A new connection for every request. Apache closes an idle
+            # connection after 5 s (KeepAliveTimeout); a request sent at that
+            # very moment gets no answer at all, and the client does not
+            # repeat a POST on its own (measured with 100 sessions: one
+            # request of 200 was lost that way and never reached Apache).
+            self.session.headers["Connection"] = "close"
         self.token = None
         self.testkit = None
         self.page = None
