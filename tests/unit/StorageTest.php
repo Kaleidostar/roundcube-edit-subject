@@ -4,7 +4,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 // The few names of Roundcube that edit_subject_storage touches. The values
-// of the constants are those of rcube_imap_generic (1.6.21 and 1.7.6).
+// of the constants are those of rcube_imap_generic (1.4.15, 1.6.21 and 1.7.6).
 if (!class_exists('rcube_imap_generic')) {
     class rcube_imap_generic
     {
@@ -70,6 +70,7 @@ final class StorageTest extends TestCase
         ];
     }
 
+    /** @dataProvider keywordsThatLookLikeItems */
     #[DataProvider('keywordsThatLookLikeItems')]
     public function testKeywordsAreNeverTakenForItems(string $items, array $flags): void
     {
@@ -101,6 +102,7 @@ final class StorageTest extends TestCase
      * may make it look alive: the copy would be rolled back and both
      * versions would be gone.
      */
+    /** @dataProvider linesAboutOtherMessages */
     #[DataProvider('linesAboutOtherMessages')]
     public function testGoneMessageIsNotSeenInOtherLines(string $line): void
     {
@@ -125,6 +127,7 @@ final class StorageTest extends TestCase
      * is neither there nor gone (second audit, test case 48). "Gone" would
      * let a copy be taken for removed, "there" would roll it back.
      */
+    /** @dataProvider linesNotUnderstood */
     #[DataProvider('linesNotUnderstood')]
     public function testLineNotUnderstoodIsNoInformation(string $line): void
     {
@@ -178,6 +181,7 @@ final class StorageTest extends TestCase
      * Roundcube writes the flags into the APPEND command as they are; only
      * what RFC 3501 calls a flag may get there (test case 48).
      */
+    /** @dataProvider flagLists */
     #[DataProvider('flagLists')]
     public function testFlagsMustBeAtoms(string $flags, bool $usable): void
     {
@@ -402,6 +406,27 @@ final class StorageTest extends TestCase
         }
     }
 
+    public function testLimitHoldsWhenTheBodyArrivesLineByLine(): void
+    {
+        // test case 52; Roundcube 1.4 writes the literal line by line, not
+        // in chunks of 1 MB: lines are written until one does not fit
+        $this->imap->conn->body_literal = str_repeat(str_repeat('L', 76) . "\r\n", 100);
+        $this->imap->conn->by_line = true;
+        $path = tempnam(sys_get_temp_dir(), 'es-cap');
+        $fp = fopen($path, 'r+b');
+
+        try {
+            $this->store->fetch_body('INBOX', 5, $fp, 1000);
+            fflush($fp);
+
+            // 12 lines of 78 bytes fit, the 13th would go beyond 1000
+            $this->assertSame(12 * 78, fstat($fp)['size']);
+        } finally {
+            fclose($fp);
+            unlink($path);
+        }
+    }
+
     public function testHeaderAfterALostConnectionIsNoHeader(): void
     {
         $this->assertSame("Subject: x\r\n\r\n", $this->store->fetch_header('INBOX', 5));
@@ -505,6 +530,7 @@ final class StandInConn
     public int $code = 0;
     public array $parts = [];
     public string $body_literal = '';       // what the server sends for BODY[TEXT]
+    public bool $by_line = false;           // write it to the file line by line, as Roundcube 1.4 does
 
     public function select($folder)
     {
@@ -539,9 +565,14 @@ final class StandInConn
         $this->parts[] = [$part, $max_bytes];
 
         if ($file) {
-            // like Roundcube: the literal in chunks of 1 MB, stop at the
-            // first write that fails; the server decides the length
-            foreach (str_split($this->body_literal, 1024 * 1024) as $chunk) {
+            // like Roundcube: the literal in chunks of 1 MB (1.6 and 1.7)
+            // or line by line (1.4), stop at the first write that fails;
+            // the server decides the length
+            $chunks = $this->by_line
+                ? preg_split('/(?<=\n)/', $this->body_literal, -1, PREG_SPLIT_NO_EMPTY)
+                : str_split($this->body_literal, 1024 * 1024);
+
+            foreach ($chunks as $chunk) {
                 if (@fwrite($file, $chunk) === false) {
                     return false;
                 }

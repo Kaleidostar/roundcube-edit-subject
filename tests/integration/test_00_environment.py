@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from esenv import MESSAGES_CACHE, RC_VERSION
+from esenv import MESSAGES_CACHE, RC_VERSION, rc_major_minor
 from esrc import Roundcube
 
 REPO = Path(__file__).resolve().parents[2]
@@ -22,7 +22,8 @@ def parse_testkit(header):
 def test_running_versions_match_the_run(env):
     info = parse_testkit(env.rc("rc").testkit)
     assert info["rc"] == RC_VERSION
-    assert info["php"].startswith("8.")
+    # Roundcube 1.4 does not run under PHP 8, its image has PHP 7.4
+    assert info["php"].startswith("7.4." if rc_major_minor() < (1, 5) else "8.")
     assert info["messages_cache"] == ("1" if MESSAGES_CACHE else "0")
     # test 14 relies on the image default, it must not be raised anywhere
     assert info["memory_limit"] == "64M"

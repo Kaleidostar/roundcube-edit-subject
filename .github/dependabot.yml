@@ -13,10 +13,12 @@ updates:
     directory: /tests/docker/roundcube
     schedule:
       interval: monthly
-    # Die Stufen rc176 und rc1621 testen bewusst die Reihen 1.7 und 1.6.
-    # Vorgeschlagen werden nur Patch-Updates; den Wechsel einer Reihe
-    # macht ein Mensch, zusammen mit RC_TAG in Makefile, run-tests.sh und
-    # .github/workflows/tests.yml.
+    # Die Stufen rc176, rc1621 und rc1415 testen bewusst die Reihen 1.7,
+    # 1.6 und 1.4. Vorgeschlagen werden nur Patch-Updates; den Wechsel
+    # einer Reihe macht ein Mensch, zusammen mit RC_TAG in Makefile,
+    # run-tests.sh und .github/workflows/tests.yml. Die Stufe rc1415 baut
+    # auf dem Image 1.4.13 auf, dem letzten der Reihe 1.4; das Archiv von
+    # 1.4.15 darin kennt Dependabot nicht.
     ignore:
       - dependency-name: roundcube/roundcubemail
         update-types:
@@ -26,10 +28,11 @@ updates:
     directory: /tests/docker/phpunit
     schedule:
       interval: monthly
-    # Die Stufen php84 und php81 testen bewusst PHP 8.4 (wie die
-    # Roundcube-Images) und 8.1 (die kleinste unterstützte Version). Kein
-    # Test prüft, welche PHP-Version dort läuft; den Wechsel einer Reihe
-    # macht deshalb ein Mensch, zusammen mit tests/docker/compose.yml.
+    # Die Stufen php84, php81 und php74 testen bewusst PHP 8.4 (wie die
+    # Roundcube-Images 1.7 und 1.6), 8.1 und 7.4 (wie das Roundcube-Image
+    # 1.4, die kleinste unterstützte Version). Kein Test prüft, welche
+    # PHP-Version dort läuft; den Wechsel einer Reihe macht deshalb ein
+    # Mensch, zusammen mit tests/docker/compose.yml.
     ignore:
       - dependency-name: php
         update-types:
@@ -41,6 +44,11 @@ updates:
       interval: monthly
   - package-ecosystem: composer
     directory: /tests/docker/phpunit
+    schedule:
+      interval: monthly
+  # PHPUnit 9.6 für die Stufe php74; PHPUnit 10 verlangt PHP 8.1.
+  - package-ecosystem: composer
+    directory: /tests/docker/phpunit/php74
     schedule:
       interval: monthly
   - package-ecosystem: pip

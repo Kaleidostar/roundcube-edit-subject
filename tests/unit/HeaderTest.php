@@ -56,6 +56,7 @@ final class HeaderTest extends TestCase
         ];
     }
 
+    /** @dataProvider unicodeSubjects */
     #[DataProvider('unicodeSubjects')]
     public function testUnicodeIsEncodedAndDecodesToTheInput(string $subject): void
     {
@@ -156,7 +157,7 @@ final class HeaderTest extends TestCase
     public function testLastSubjectIsReplacedAndEarlierOnesAreRemoved(): void
     {
         // Roundcube shows the last of several Subject fields (measured with
-        // 1.6.21 and 1.7.6), so that is the one the user edits
+        // 1.4.15, 1.6.21 and 1.7.6), so that is the one the user edits
         $orig = $this->fixtureHeader('two-subjects.eml');
         $this->assertSame(2, edit_subject_header::field_count($orig, 'subject'));
         $this->assertSame('First subject line', edit_subject_header::field_value($orig, 'subject'));
@@ -202,6 +203,7 @@ final class HeaderTest extends TestCase
         ];
     }
 
+    /** @dataProvider injections */
     #[DataProvider('injections')]
     public function testHeaderInjectionIsImpossible(string $input, string $expected): void
     {
@@ -659,6 +661,7 @@ final class HeaderTest extends TestCase
         ];
     }
 
+    /** @dataProvider contentTypes */
     #[DataProvider('contentTypes')]
     public function testCharsetOfTheMessage(string $header, ?string $charset): void
     {

@@ -12,7 +12,7 @@
  * - the last Subject field (with its continuation lines) is replaced in
  *   place, earlier Subject fields are removed, a missing one is appended.
  *   The last one, because that is the subject Roundcube shows for a message
- *   with several Subject fields (measured with 1.6.21 and 1.7.6).
+ *   with several Subject fields (measured with 1.4.15, 1.6.21 and 1.7.6).
  * - all other header lines stay byte-exact and in the same order
  * - pure ASCII is written as is, everything else as UTF-8 encoded-words
  *   (RFC 2047): no encoded-word longer than 75 characters, no character

@@ -1,5 +1,5 @@
-# Alle Tests in Docker: Syntax und Unit-Tests unter PHP 8.4 und 8.1,
-# Integrations- und Browsertests gegen Roundcube und Dovecot. Dieselben drei
+# Alle Tests in Docker: Syntax und Unit-Tests unter PHP 8.4, 8.1 und 7.4,
+# Integrations- und Browsertests gegen Roundcube und Dovecot. Dieselben vier
 # Läufe wie "make test-all", hier parallel. Der Workflow "Release" ruft ihn
 # vor jedem Release auf.
 name: Tests
@@ -30,6 +30,8 @@ jobs:
           - roundcube: 1.7.6-apache
             messages_cache: '0'
           - roundcube: 1.6.21-apache
+            messages_cache: '0'
+          - roundcube: 1.4.15-apache
             messages_cache: '0'
           - roundcube: 1.7.6-apache
             messages_cache: '1'

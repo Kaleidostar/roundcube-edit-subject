@@ -9,6 +9,8 @@ import base64
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
+from esenv import rc_major_minor
+
 TIMEOUT = 15000
 
 
@@ -26,8 +28,22 @@ class UI:
         self.problems = []
         self.page = self.watch(self.context.new_page())
 
+    @staticmethod
+    def photo_not_found(message):
+        """Roundcube's own request for the photo of a sender without one.
+
+        Roundcube 1.4.15 answers it with "404 Photo not found" and shows a
+        placeholder, Chromium reports the status in the console; 1.6.21 and
+        1.7.6 answer 204 (program/steps/addressbook/photo.inc and
+        program/actions/contacts/photo.php). Nothing of the plugin.
+        """
+        url = (message.location or {}).get("url", "")
+        return (rc_major_minor() < (1, 5) and "_task=addressbook&_action=photo&" in url
+                and "404 (Photo not found)" in message.text)
+
     def watch(self, page):
-        page.on("console", lambda m: self.problems.append(f"console {m.type}: {m.text}") if m.type == "error" else None)
+        page.on("console", lambda m: self.problems.append(f"console {m.type}: {m.text}")
+                if m.type == "error" and not self.photo_not_found(m) else None)
         page.on("pageerror", lambda e: self.problems.append(f"page error: {e}"))
         page.on("requestfailed", lambda r: self.problems.append(f"request failed: {r.url}")
                 if "plugins/edit_subject" in r.url else None)

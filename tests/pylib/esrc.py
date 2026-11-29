@@ -9,6 +9,8 @@ import re
 
 import requests
 
+from esenv import rc_major_minor
+
 
 class RoundcubeError(AssertionError):
     pass
@@ -36,7 +38,9 @@ class Response:
         self.status_code = r.status_code
         self.text = r.text
         self.json = None
-        if "json" in r.headers.get("Content-Type", ""):
+        ctype = r.headers.get("Content-Type", "")
+        # Roundcube 1.4 sends its AJAX answers as text/plain
+        if "json" in ctype or (rc_major_minor() < (1, 5) and ctype.startswith("text/plain")):
             try:
                 self.json = r.json()
             except ValueError:

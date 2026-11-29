@@ -97,6 +97,19 @@ services:
     command: ["/src/tests/unit/run.sh"]
     profiles: [unit]
 
+  phpunit74:
+    build:
+      context: ./phpunit
+      args:
+        PHP_STAGE: php74
+        PHPUNIT_STAGE: phpunit9
+    image: edit-subject-test-phpunit:7.4
+    volumes:
+      - ../..:/src:ro
+    working_dir: /src
+    command: ["/src/tests/unit/run.sh"]
+    profiles: [unit]
+
   runner:
     build:
       context: ./runner

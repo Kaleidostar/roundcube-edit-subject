@@ -150,7 +150,7 @@ class edit_subject extends rcube_plugin
         $storage = $this->rc->storage;
 
         // the saved search result still holds the old UID
-        if (rcube_utils::get_input_string('_search', rcube_utils::INPUT_POST) && $storage->get_search_set()) {
+        if ($this->post_string('_search') && $storage->get_search_set()) {
             $_SESSION['search'] = $storage->refresh_search();
         }
 
@@ -160,7 +160,13 @@ class edit_subject extends rcube_plugin
             $header = $storage->get_message_headers($new_uid, $mbox, true);
 
             if ($header) {
-                rcmail_action_mail_index::js_message_list([$header], false);
+                // Roundcube 1.4 has this as a function of its mail task
+                if (class_exists('rcmail_action_mail_index')) {
+                    rcmail_action_mail_index::js_message_list([$header], false);
+                } else {
+                    rcmail_js_message_list([$header], false);
+                }
+
                 // in multi-folder results the list ID has the folder appended
                 $data['list_uid'] = $header->uid;
             }
@@ -204,7 +210,7 @@ class edit_subject extends rcube_plugin
         $token = rcube_utils::request_header('X-Roundcube-Request');
 
         if (!is_string($token) || $token === '') {
-            $token = rcube_utils::get_input_string('_token', rcube_utils::INPUT_POST);
+            $token = $this->post_string('_token');
         }
 
         if (!is_string($token) || $token === '' || !hash_equals((string) $this->rc->get_request_token(), $token)) {
@@ -228,8 +234,8 @@ class edit_subject extends rcube_plugin
      */
     private function message_id()
     {
-        $uid = rcube_utils::get_input_string('_uid', rcube_utils::INPUT_POST);
-        $mbox = rcube_utils::get_input_string('_mbox', rcube_utils::INPUT_POST, true);
+        $uid = $this->post_string('_uid');
+        $mbox = $this->post_string('_mbox', true);
 
         // "D": no line feed after the digits; the cast must not change the
         // value (32 bit PHP saturates above 2147483647)
@@ -242,6 +248,19 @@ class edit_subject extends rcube_plugin
         }
 
         return [(int) $uid, $mbox];
+    }
+
+    /**
+     * POST parameter as a string; an empty one if it is missing or an array
+     *
+     * rcube_utils::get_input_string() of Roundcube 1.6 and 1.7 does exactly
+     * this. Roundcube 1.4 does not have it.
+     */
+    private function post_string($name, $allow_html = false)
+    {
+        $value = rcube_utils::get_input_value($name, rcube_utils::INPUT_POST, $allow_html);
+
+        return is_string($value) ? $value : '';
     }
 
     private function engine()

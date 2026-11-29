@@ -51,13 +51,20 @@ class edit_subject_testkit extends rcube_plugin
             $rcmail->config->set('imap_disabled_caps', ['UIDPLUS']);
         }
 
+        // Roundcube 1.4 names the server in default_host and default_port
+        $imap_host = $rcmail->config->get('imap_host');
+
+        if ($imap_host === null) {
+            $imap_host = $rcmail->config->get('default_host') . ':' . $rcmail->config->get('default_port');
+        }
+
         // Lets the tests bind their results to the versions actually running.
         if (!headers_sent()) {
             header('X-Edit-Subject-Testkit: rc=' . RCMAIL_VERSION
                 . '; php=' . PHP_VERSION
                 . '; messages_cache=' . ($rcmail->config->get('messages_cache') ? 1 : 0)
                 . '; storage=' . $rcmail->config->get('storage_driver', 'imap')
-                . '; imap_host=' . implode(',', (array) $rcmail->config->get('imap_host'))
+                . '; imap_host=' . implode(',', (array) $imap_host)
                 . '; keep_original=' . ($rcmail->config->get('edit_subject_keep_original') ? 1 : 0)
                 . '; disabled_caps=' . implode(',', (array) $rcmail->config->get('imap_disabled_caps'))
                 . '; force_caps=' . ($rcmail->config->get('imap_force_caps') ? 1 : 0)

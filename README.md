@@ -3,8 +3,8 @@
 [![Tests](https://github.com/Kaleidostar/roundcube-edit-subject/actions/workflows/tests.yml/badge.svg)](https://github.com/Kaleidostar/roundcube-edit-subject/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/Kaleidostar/roundcube-edit-subject?label=Release&sort=semver)](https://github.com/Kaleidostar/roundcube-edit-subject/releases)
 [![Lizenz: GPL-3.0-or-later](https://img.shields.io/badge/Lizenz-GPL--3.0--or--later-blue)](LICENSE)
-[![Roundcube 1.6 und 1.7](https://img.shields.io/badge/Roundcube-1.6%20%7C%201.7-37beff)](https://roundcube.net/)
-[![PHP ab 8.1](https://img.shields.io/badge/PHP-%E2%89%A5%208.1-777bb4)](https://www.php.net/)
+[![Roundcube 1.4, 1.6 und 1.7](https://img.shields.io/badge/Roundcube-1.4%20%7C%201.6%20%7C%201.7-37beff)](https://roundcube.net/)
+[![PHP ab 7.4](https://img.shields.io/badge/PHP-%E2%89%A5%207.4-777bb4)](https://www.php.net/)
 
 Mit diesem Plugin lässt sich der Betreff einer vorhandenen Mail ändern. Die
 Änderung steht in der Mail selbst und ist deshalb in jedem Mailprogramm
@@ -37,8 +37,12 @@ Datum, ohne Duplikat.
 
 ## Voraussetzungen
 
-- Roundcube 1.7 (getestet mit 1.7.6) oder 1.6 (getestet mit 1.6.21), Skin Elastic
-- PHP ab 8.1; keine zusätzlichen PHP-Abhängigkeiten
+- Roundcube 1.7 (getestet mit 1.7.6), 1.6 (getestet mit 1.6.21) oder 1.4
+  (getestet mit 1.4.15), Skin Elastic. Roundcube 1.5 liegt dazwischen und ist
+  nicht getestet.
+- PHP ab 7.4; keine zusätzlichen PHP-Abhängigkeiten. Getestet ist Roundcube
+  1.4.15 mit PHP 7.4, Roundcube 1.6.21 und 1.7.6 mit PHP 8.4. Roundcube 1.4
+  läuft nach eigener Angabe nicht unter PHP 8 (`INSTALL` von 1.4.15).
 - IMAP-Server mit der Erweiterung **UIDPLUS** (RFC 4315), zum Beispiel Dovecot.
   Ohne UIDPLUS verweigert das Plugin die Arbeit. Roundcube würde zum Löschen
   sonst `CLOSE` oder ein einfaches `EXPUNGE` verwenden, und beides entfernt
@@ -127,9 +131,9 @@ git clone https://github.com/Kaleidostar/roundcube-edit-subject.git /pfad/zu/rou
 Danach wie beim Release-ZIP in `config/config.inc.php` aktivieren.
 
 Nicht für Server: Ein Klon legt außer dem Plugin auch Tests, Skripte und das
-Verzeichnis `.git` ins Plugin-Verzeichnis. Roundcube 1.6 liefert solche
-Dateien ohne Anmeldung aus (gemessen mit 1.6.21, darunter `.git/config` und
-`tests/`), Roundcube 1.7 einen Teil davon (gemessen mit 1.7.6:
+Verzeichnis `.git` ins Plugin-Verzeichnis. Roundcube 1.6 und 1.4 liefern solche
+Dateien ohne Anmeldung aus (gemessen mit 1.6.21 und 1.4.15, darunter
+`.git/config` und `tests/`), Roundcube 1.7 einen Teil davon (gemessen mit 1.7.6:
 `docs/showcase.html`). Das Release-ZIP enthält nur das Plugin, ebenso eine
 Composer-Installation aus dem Archiv einer Version, wie sie der Befehl oben
 ergibt. Mit `--prefer-source` oder einer Entwicklungsfassung (`dev-main`) legt
@@ -204,7 +208,9 @@ Verschieben eingeschlossen, macht das Plugin nicht rückgängig.
    wieder gelöscht, auch nach Fehlern und Abbrüchen von PHP; die Reste eines
    hart beendeten Prozesses räumt Roundcube mit seinen übrigen Temp-Dateien
    ab. Die Mail liegt dabei nie vollständig im Arbeitsspeicher; bei 25 MB
-   lag die Spitze in den Tests bei 6 MiB. In die Datei gelangt höchstens ein
+   lag die Spitze in den Tests bei 6 MiB, unter Roundcube 1.4.15 bei 2 MiB.
+   Unter Roundcube 1.4 gilt beides nicht für Mails mit einer einzelnen sehr
+   langen Zeile, siehe Nebenwirkungen. In die Datei gelangt höchstens ein
    Byte mehr, als der Server mit RFC822.SIZE angekündigt hat, auch wenn er
    mehr sendet; ein solcher Körper führt zum Abbruch.
 6. Nur das Feld `Subject` wird ersetzt, alle anderen Kopfzeilen und der Körper
@@ -297,6 +303,17 @@ in der Sprache des Nutzers (Deutsch und Englisch).
 - **Sehr große Kopfbereiche** (über 4 MiB oder über 20 000 Zeilen) bearbeitet
   das Plugin nicht. Dasselbe gilt für Mails oberhalb der konfigurierten
   Gesamtgrößengrenze von standardmäßig 64 MiB.
+- **Roundcube 1.4, sehr lange Zeilen:** Roundcube 1.4 liest den Mailkörper
+  zeilenweise vom Server, 1.6 und 1.7 lesen ihn in Stücken von 1 MB. Eine
+  einzelne Zeile liegt unter 1.4 deshalb ganz im Arbeitsspeicher. Gemessen
+  mit 1.4.15 und `memory_limit` 64M: Bis 16 MiB in einer Zeile gelingt die
+  Bearbeitung, bei 30 MiB bricht PHP mit einem Speicherfehler ab (HTTP 500
+  statt einer Meldung), die Mail bleibt unverändert. Bei 48 MiB bricht PHP
+  auch beim Abmelden vom IMAP-Server ab; dann bleiben Temp-Datei und
+  Sperrdatei liegen, bis Roundcube sein Temp-Verzeichnis aufräumt
+  (`temp_dir_ttl`, Standard 48 Stunden). Die nächste Bearbeitung im selben
+  Konto gelingt trotzdem. Unter 1.7.6 wurden dieselben Mails bearbeitet.
+  Mails mit üblichen Zeilenlängen betrifft das nicht.
 - **Lange Betreffzeilen:** Roundcube liest einen Betreff nur bis 2048 Byte
   Rohlänge ein. Sehr lange, kodierte Betreffs, etwa 500 Emoji, zeigt Roundcube
   daher gekürzt an. Andere Mailprogramme zeigen sie vollständig. Der Dialog
@@ -311,20 +328,22 @@ in der Sprache des Nutzers (Deutsch und Englisch).
 
 ## Tests
 
-Alle Tests laufen in Docker-Containern gegen echte Server: Roundcube 1.7.6 und
-1.6.21 mit Dovecot 2.4.5. Den Zustand auf dem Server prüfen sie über eine eigene
-IMAP-Verbindung, nicht über Roundcube. Vor und nach jeder Bearbeitung vergleichen
-sie den SHA-256 des Körpers, jede Kopfzeile, die Flags, INTERNALDATE und die
-Zahl der Mails im Ordner. Auch das Plugin selbst vergleicht den gespeicherten
-Körper vor dem Löschen des Originals per SHA-256.
+Alle Tests laufen in Docker-Containern gegen echte Server: Roundcube 1.7.6,
+1.6.21 und 1.4.15 mit Dovecot 2.4.5. Den Zustand auf dem Server prüfen sie über
+eine eigene IMAP-Verbindung, nicht über Roundcube. Vor und nach jeder
+Bearbeitung vergleichen sie den SHA-256 des Körpers, jede Kopfzeile, die Flags,
+INTERNALDATE und die Zahl der Mails im Ordner. Auch das Plugin selbst vergleicht
+den gespeicherten Körper vor dem Löschen des Originals per SHA-256.
 
 Die Basis-Images sind per Digest festgelegt. Python- und Composer-Pakete stehen
 in Sperrdateien, Python zusätzlich mit SHA-256-Hashes; die Systempakete des
 Runners kommen aus einem festen Debian-Snapshot, auch die Browserarchive werden
-per SHA-256 geprüft.
+per SHA-256 geprüft. Für Roundcube 1.4.15 gibt es kein offizielles Image: Die
+Teststufe setzt das Release-Archiv, per SHA-256 festgelegt, auf das Image
+1.4.13 (PHP 7.4).
 
 ```bash
-make test-all    # Roundcube 1.7.6, 1.6.21 und 1.7.6 mit messages_cache
+make test-all    # Roundcube 1.7.6, 1.6.21, 1.4.15 und 1.7.6 mit messages_cache
 ```
 
 Auf dem Rechner werden nur Docker und Docker Compose gebraucht. Einzelne Läufe,

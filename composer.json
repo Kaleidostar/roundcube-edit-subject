@@ -17,12 +17,12 @@
         "security": "https://github.com/Kaleidostar/roundcube-edit-subject/security/policy"
     },
     "require": {
-        "php": ">=8.1",
-        "roundcube/plugin-installer": "~0.3.1"
+        "php": ">=7.4",
+        "roundcube/plugin-installer": "~0.2.0 || ~0.3.1"
     },
     "extra": {
         "roundcube": {
-            "min-version": "1.6.0"
+            "min-version": "1.4.15"
         }
     },
     "autoload": {

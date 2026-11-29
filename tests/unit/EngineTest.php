@@ -189,6 +189,7 @@ final class EngineTest extends TestCase
         ];
     }
 
+    /** @dataProvider missingRights */
     #[\PHPUnit\Framework\Attributes\DataProvider('missingRights')]
     public function testMissingRightsAbortBeforeWriting(string $rights, bool $rfc4314, string $missing): void
     {
@@ -292,6 +293,7 @@ final class EngineTest extends TestCase
         ];
     }
 
+    /** @dataProvider brokenCopies */
     #[\PHPUnit\Framework\Attributes\DataProvider('brokenCopies')]
     public function testBrokenCopyIsRemovedAndOriginalKept(string $defect, string $logged): void
     {
@@ -659,7 +661,8 @@ final class EngineTest extends TestCase
 
     public function testTheLastOfSeveralSubjectFieldsCounts(): void
     {
-        // Roundcube shows the last Subject field (measured with 1.6.21 and 1.7.6)
+        // Roundcube shows the last Subject field (measured with 1.4.15,
+        // 1.6.21 and 1.7.6)
         $this->store->add(20, "Subject: First\r\nFrom: a@example.test\r\nSubject: Last\r\n\r\nbody\r\n", [], self::DATE);
         $this->store->next_uid = 21;
 
@@ -751,8 +754,9 @@ final class EngineTest extends TestCase
         ];
     }
 
+    /** @dataProvider configuredSizes */
     #[\PHPUnit\Framework\Attributes\DataProvider('configuredSizes')]
-    public function testConfiguredSizeLimit(mixed $value, ?int $bytes): void
+    public function testConfiguredSizeLimit($value, ?int $bytes): void
     {
         // test case 49
         $this->assertSame($bytes, edit_subject_engine::size_limit($value));
@@ -767,6 +771,7 @@ final class EngineTest extends TestCase
         ];
     }
 
+    /** @dataProvider oversizedHeaders */
     #[\PHPUnit\Framework\Attributes\DataProvider('oversizedHeaders')]
     public function testOversizedHeaderIsRefusedBeforeItIsTakenApart(string $header): void
     {
@@ -828,6 +833,7 @@ final class EngineTest extends TestCase
         return ['UID of the original' => [5], 'UID of an older message' => [1], 'zero' => [0]];
     }
 
+    /** @dataProvider impossibleAppendUids */
     #[\PHPUnit\Framework\Attributes\DataProvider('impossibleAppendUids')]
     public function testAppendUidThatANewMessageCannotHave(int $reported): void
     {
@@ -1215,8 +1221,11 @@ final class FakeStore implements edit_subject_store
     /** @var Closure[] method name => function (FakeStore $store, array $args), called before the method */
     public array $before = [];
 
-    public function __construct(private string $tmp)
+    private string $tmp;
+
+    public function __construct(string $tmp)
     {
+        $this->tmp = $tmp;
     }
 
     private function hook(string $method, array $args): void

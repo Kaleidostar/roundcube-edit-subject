@@ -6,8 +6,27 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+
+- Roundcube 1.4 wird unterstützt, getestet mit 1.4.15 unter PHP 7.4. Zwei
+  Schnittstellen, die es dort nicht gibt, benutzt das Plugin nicht mehr oder
+  nur noch, wo sie vorhanden sind (`rcube_utils::get_input_string()` und die
+  Klasse `rcmail_action_mail_index`).
+- Testlauf gegen Roundcube 1.4.15 (`make test-14`, vierter Lauf in
+  `make test-all` und im Workflow `Tests`) und Unit-Tests unter PHP 7.4 mit
+  PHPUnit 9.6. Für 1.4.15 gibt es kein offizielles Docker-Image; die Teststufe
+  setzt das Release-Archiv auf das Image 1.4.13.
+
 ### Geändert
 
+- PHP ab 7.4 statt ab 8.1. Roundcube 1.4 läuft nach eigener Angabe nicht unter
+  PHP 8. Der Schreibfilter für die Temp-Datei hatte eine Signatur, vor der
+  PHP 7.4 bei jeder Anfrage warnte.
+- Enter im Dialog speichert jetzt durch das Plugin selbst. Bisher erledigte
+  das Roundcube über das Attribut `data-submit`, das Roundcube 1.4 nicht
+  kennt.
+- `composer.json`: Roundcube ab 1.4.15, Plugin-Installer `~0.2.0` oder
+  `~0.3.1`. Roundcube 1.4.15 bringt den Installer 0.2.0 mit.
 - Dependabot schlägt für das Roundcube-Test-Image nur noch Patch-Updates vor.
   Vorher wollte es die Stufe für 1.6.21 auf 1.7.5 heben, womit der Lauf für
   die Reihe 1.6 still eine 1.7 getestet hätte.

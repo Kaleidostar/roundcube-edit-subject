@@ -3,7 +3,7 @@
 /**
  * Edit subject - mail store on top of Roundcube's rcube_imap
  *
- * Works with Roundcube 1.6 and 1.7. Where Roundcube's high level API loses
+ * Works with Roundcube 1.4, 1.6 and 1.7. Where Roundcube's high level API loses
  * information, the IMAP connection object (rcube_imap::$conn) is used:
  * - FETCH FLAGS is parsed by Roundcube into upper case names without "$"
  *   and "\", so "$label1" would come back as a different keyword "LABEL1";
@@ -159,7 +159,8 @@ class edit_subject_storage implements edit_subject_store
         }
 
         try {
-            // streams the literal into the file in chunks of 1 MB
+            // streams the literal into the file, in chunks of 1 MB
+            // (Roundcube 1.6 and 1.7) or line by line (Roundcube 1.4)
             return $conn->handlePartBody($folder, (int) $uid, true, 'TEXT', null, false, $fp, false, $max_bytes);
         } finally {
             if ($cap) {
@@ -479,7 +480,7 @@ class edit_subject_storage implements edit_subject_store
  *
  * A write that would go beyond the limit is refused as a whole (fwrite()
  * returns FALSE), so the file never grows beyond it, whatever length the
- * server announces for its literal (measured with PHP 8.1 and 8.4).
+ * server announces for its literal (measured with PHP 7.4, 8.1 and 8.4).
  */
 class edit_subject_write_cap extends php_user_filter
 {
@@ -509,7 +510,9 @@ class edit_subject_write_cap extends php_user_filter
         return $this->left > 0;
     }
 
-    public function filter($in, $out, &$consumed, bool $closing): int
+    // $closing without a type: PHP 7.4 declares the parameter that way and
+    // warns at every request about a signature that is narrower.
+    public function filter($in, $out, &$consumed, $closing): int
     {
         while ($bucket = stream_bucket_make_writeable($in)) {
             if ($bucket->datalen > $this->left) {

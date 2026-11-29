@@ -1,0 +1,13 @@
+{
+    "license": "GPL-3.0-or-later",
+    "require": {
+        "phpunit/phpunit": "9.6.39"
+    },
+    "config": {
+        "allow-plugins": false,
+        "platform": {
+            "php": "7.4.33"
+        },
+        "sort-packages": true
+    }
+}

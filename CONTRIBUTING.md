@@ -36,8 +36,9 @@ Auf dem Rechner werden nur Docker und Docker Compose gebraucht.
 ```bash
 make test         # Roundcube 1.7.6
 make test-16      # Roundcube 1.6.21
+make test-14      # Roundcube 1.4.15 (PHP 7.4)
 make test-cache   # Roundcube 1.7.6 mit messages_cache
-make test-all     # alle drei Läufe
+make test-all     # alle vier Läufe
 ./run-tests.sh -k quota   # weitere Argumente gehen an pytest
 ```
 
@@ -49,7 +50,7 @@ Runner mit Chromium. Das dauert je nach Leitung einige Minuten.
 
 | Stufe | Werkzeug | Inhalt |
 |---|---|---|
-| Syntax und Unit-Tests | PHPUnit unter PHP 8.4 und 8.1 | Header-Funktion, Ablauf gegen simulierten Speicher, Auswertung der FETCH-Antworten |
+| Syntax und Unit-Tests | PHPUnit unter PHP 8.4, 8.1 und 7.4 | Header-Funktion, Ablauf gegen simulierten Speicher, Auswertung der FETCH-Antworten |
 | Integration | pytest, requests, imaplib | Ablauf über Roundcubes HTTP-Schnittstelle gegen Dovecot 2.4.5 |
 | Browser | Playwright, Chromium | Menü, Dialog, Liste, Mailansicht, eigenes Fenster, Suche, Threads |
 
@@ -71,7 +72,7 @@ Speichertreiber `estest` liest keine Steuerdatei und verhält sich wie
 `rcube_imap`. Die Container hängen an einem internen Netz; sie erreichen nur
 einander.
 
-Auf GitHub laufen dieselben drei Läufe bei jedem Push auf `main` und bei jedem
+Auf GitHub laufen dieselben vier Läufe bei jedem Push auf `main` und bei jedem
 Pull Request (Workflow `Tests`).
 
 ### Testfälle
@@ -141,7 +142,7 @@ in `tests/unit/StorageTest.php` und am Ende von `EngineTest.php` und
 | 49 | Unit, Integration | Gesamtgröße der Mail: Grenze vor jedem Abruf, Angabe mit Einheit (`'1K'`, `'64M'`); was keine Größe ist, ergibt den Standard und einen Logeintrag |
 | 50 | Unit, Integration | Ein anderes Programm löscht oder verschiebt das Original nach dem APPEND, oder eine zweite Bearbeitung ersetzt es zuerst: Dessen Änderung bleibt, die Kopie wird zurückgenommen, keine Erfolgsmeldung, kein Duplikat |
 | 51 | Unit | Kopie mit fremden Flags (`\Deleted`) oder falschem Körper (SHA-256): zurückgenommen; die Meldung passt zum Zustand des Originals; ist das Original fort und die Kopie unbekannt, heißt es „unbekannt“ |
-| 52 | Unit | Server sendet mehr Körper als angekündigt: höchstens ein Byte mehr in der Temp-Datei, Abbruch; `flock` ohne Wirkung ergibt ein Problem mit der Temp-Datei samt Logeintrag, keine Meldung über eine laufende Bearbeitung |
+| 52 | Unit | Server sendet mehr Körper als angekündigt: höchstens ein Byte mehr in der Temp-Datei, Abbruch, auch wenn Roundcube den Körper zeilenweise schreibt (1.4); `flock` ohne Wirkung ergibt ein Problem mit der Temp-Datei samt Logeintrag, keine Meldung über eine laufende Bearbeitung |
 
 ### Mit laufender Umgebung entwickeln
 
@@ -154,6 +155,13 @@ docker compose -p es-dev -f tests/docker/compose.yml up -d --wait dovecot doveco
 docker compose -p es-dev -f tests/docker/compose.yml run --rm --no-deps runner python3 -m pytest integration/test_20_failures.py -q
 docker compose -p es-dev -f tests/docker/compose.yml --profile unit --profile runner down -v
 ```
+
+Für eine andere Roundcube-Version gehört zu `RC_TAG` die passende Stufe des
+Dockerfiles: `RC_TAG=1.6.21-apache RC_STAGE=rc1621` oder
+`RC_TAG=1.4.15-apache RC_STAGE=rc1415`. `run-tests.sh` setzt beides selbst.
+Ohne `RC_STAGE` baut Compose ein fehlendes Image aus der Stufe für 1.7.6 und
+benennt es nach `RC_TAG`; `test_00_environment.py` scheitert dann an der
+laufenden Version.
 
 ### IMAP-Verkehr mitschneiden
 
@@ -175,18 +183,20 @@ Logdatei root, kann Roundcube nicht hineinschreiben. Die PHP-Warnungen im
 Die Basis-Images werden per Digest bezogen. `tests/docker/phpunit/composer.lock`
 fixiert die PHPUnit-Abhängigkeiten über die Commit-Referenz jedes Pakets; eine
 Inhalts-Prüfsumme (`shasum`) trägt Composer für Archive von GitHub nicht ein,
-das Feld ist bei allen Paketen leer. `tests/docker/runner/requirements.txt`
+das Feld ist bei allen Paketen leer. Dasselbe gilt für
+`tests/docker/phpunit/php74/composer.lock` mit PHPUnit 9.6 für die Stufe
+unter PHP 7.4. `tests/docker/runner/requirements.txt`
 fixiert Python einschließlich aller Paket-Hashes. Die Datei wird bei Bedarf mit
 `pip-compile --generate-hashes` aus `requirements.in` erneuert. Auch die Archive
 von Chromium und FFmpeg werden beim Download per SHA-256 geprüft. APT verwendet
 den Debian-Snapshot vom 23.11.2026 (`debian.sources`). Dependabot überwacht die
 Docker-, Composer-, Python- und GitHub-Actions-Manifeste; für das
-Roundcube-Image nur Patch-Updates, weil die beiden Stufen bewusst die Reihen
-1.6 und 1.7 testen. Auch ein Patch-Update bleibt rot, bis `RC_TAG` in
+Roundcube-Image nur Patch-Updates, weil die drei Stufen bewusst die Reihen
+1.4, 1.6 und 1.7 testen. Auch ein Patch-Update bleibt rot, bis `RC_TAG` in
 `Makefile`, `run-tests.sh` und `.github/workflows/tests.yml` nachgezogen ist.
 Für die PHP-Images der Unit-Tests schlägt Dependabot keinen Wechsel der Reihe
-vor, weil die Stufen bewusst PHP 8.4 und 8.1 testen; kein Test prüft dort die
-laufende PHP-Version, `tests/unit/run.sh` gibt sie nur aus. Auch für
+vor, weil die Stufen bewusst PHP 8.4, 8.1 und 7.4 testen; kein Test prüft dort
+die laufende PHP-Version, `tests/unit/run.sh` gibt sie nur aus. Auch für
 Playwright schlägt Dependabot keinen Wechsel der Reihe vor: Das Dockerfile des
 Runners legt Chromium und FFmpeg von Hand in der Revision ab, die zur
 Playwright-Version gehört (Adresse, Prüfsumme, Verzeichnis), und diese Zeilen
@@ -195,14 +205,51 @@ zieht Dependabot nicht mit. Wer Playwright hebt, liest die Revision aus
 1.65.2 braucht zusätzlich `libatomic1`. Auch ein Patch-Update kann eine neue
 Revision bringen, dann bleibt der Vorschlag rot.
 `test_00_environment.py` prüft die laufende Roundcube-Version, PHP nur auf die
-Hauptversion 8. Gemessen am 23.11.2026:
+Reihe: 7.4 unter Roundcube 1.4, sonst die Hauptversion 8. Gemessen am
+23.11.2026, die Zeilen zu Roundcube 1.4.15 und PHP 7.4 am 29.11.2026:
 
 | Teil | Versionen |
 |---|---|
 | Roundcube-Images `1.7.6-apache` und `1.6.21-apache` | PHP 8.4.28, PCRE 10.44, `pcre.jit=1` |
-| PHPUnit-Images | PHP 8.4.28 mit PCRE 10.44 und PHP 8.1.34 mit PCRE 10.39, beide PHPUnit 10.5.67 |
+| Roundcube-Stufe `1.4.15-apache` (Image `1.4.13-apache` mit dem Archiv von 1.4.15) | PHP 7.4.27, PCRE 10.35, `pcre.jit=1`, Debian 11 |
+| PHPUnit-Images | PHP 8.4.28 mit PCRE 10.44 und PHP 8.1.34 mit PCRE 10.39, beide PHPUnit 10.5.67; PHP 7.4.33 mit PCRE 10.35 und PHPUnit 9.6.39 |
 | IMAP-Server | Dovecot 2.4.5 |
 | Runner | Python 3.12.16, pytest 9.0.3, requests 2.33.0, Playwright 1.64.1 mit Chromium 156.0.8078.4 |
+
+Für Roundcube 1.4.15 gibt es kein offizielles Docker-Image; das letzte der
+Reihe ist `1.4.13-apache` vom 06.02.2022. Die Stufe `rc1415` in
+`tests/docker/roundcube/Dockerfile` ersetzt dessen Roundcube durch das Archiv
+`roundcubemail-1.4.15-complete.tar.gz` von der Release-Seite des Projekts und
+entpackt es, wie es das offizielle Dockerfile tut. Der SHA-256 im Dockerfile
+ist der des Archivs, dessen Signatur am 29.11.2026 geprüft wurde: gültig,
+vom 16.10.2023, Schlüssel der Roundcube-Entwickler mit dem Fingerabdruck
+`F3E4 C04B B3DB 5D42 15C4 5F7F 5AB2 BAA1 41C4 F7D5` (von
+`roundcube.net/download/pubkey.asc`). Das Image 1.4.13 und sein Debian 11
+bekommen keine Updates mehr; die Stufe läuft wie alle anderen nur im
+internen Netz der Tests.
+
+Was unter Roundcube 1.4 anders ist und die Tests berücksichtigen:
+
+- AJAX-Antworten kommen als `text/plain`, ab 1.6 als `application/json`
+  (`tests/pylib/esrc.py`).
+- Auf die Frage nach dem Foto eines Absenders ohne Foto antwortet 1.4.15 mit
+  `404 Photo not found`, 1.6.21 und 1.7.6 mit 204. Chromium meldet den Status
+  in der Konsole; genau diese Meldung lassen die Browsertests unter 1.4 zu
+  (`tests/pylib/esui.py`).
+- Der Server steht in `default_host` und `default_port`, ab 1.6 in `imap_host`
+  (`tests/docker/roundcube/config/edit_subject_tests.php`).
+- Der Einstiegspunkt des Images 1.4.13 führt beim Start `bin/initdb.sh` und
+  `bin/updatedb.sh` als root aus, und beide laden unter 1.4.15 die Plugins.
+  Schreibt PHP dabei eine Meldung, gehört `errors.log` danach root, und
+  Roundcube kann nicht mehr hineinschreiben (gemessen mit einer Warnung zur
+  Signatur von `filter()`, die PHP 7.4 bei jedem Laden ausgab).
+
+PHPUnit 10 verlangt PHP 8.1. Unter PHP 7.4 läuft deshalb PHPUnit 9.6 mit
+eigener Konfiguration (`tests/unit/phpunit9.xml`). PHPUnit 9 kennt keine
+Attribute: Jeder Datenlieferant steht in den Unit-Tests zweimal, als Attribut
+für PHPUnit 10 und als Annotation `@dataProvider` für PHPUnit 9. Die
+Syntaxprüfung in `tests/unit/run.sh` scheitert auch an Meldungen, die PHP beim
+Übersetzen einer Datei ausgibt.
 
 Ohne PCRE-JIT über HTTP messen: Apache liest eine neue Datei unter
 `conf.d` mit `apachectl graceful` ein, ohne den Container neu zu starten.

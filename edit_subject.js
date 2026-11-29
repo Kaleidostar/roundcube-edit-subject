@@ -120,7 +120,6 @@ rcmail.edit_subject_dialog = function (data) {
             type: 'text',
             id: 'edit-subject-input',
             'class': 'form-control',
-            'data-submit': 'true',
             autocomplete: 'off',
             spellcheck: 'true',
             dir: 'auto',
@@ -176,6 +175,15 @@ rcmail.edit_subject_dialog = function (data) {
 
         return true;
     };
+
+    // Enter saves. Roundcube 1.6 and 1.7 would do that for an input marked
+    // "data-submit", Roundcube 1.4 does not know the attribute; so it is
+    // done here for all of them.
+    input.on('keydown', function (e) {
+        if (e.which == 13) {
+            input.closest('.ui-dialog').find('.ui-dialog-buttonpane button.mainaction').trigger('click');
+        }
+    });
 
     this.simple_dialog(content, 'edit_subject.dialogtitle', save, {
         button: 'save',

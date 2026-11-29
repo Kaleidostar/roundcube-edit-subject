@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Baut die Testumgebung, wartet per Healthcheck auf die Dienste, führt alle
-# Tests aus (PHPUnit unter PHP 8.4 und 8.1, Integrations- und Browsertests)
+# Tests aus (PHPUnit unter PHP 8.4, 8.1 und 7.4, Integrations- und Browsertests)
 # und räumt danach mit "docker compose down -v" auf. Exit-Code 0 nur, wenn
 # alles grün ist und nichts übrig bleibt.
 #
 #   ./run-tests.sh                          Roundcube 1.7.6
 #   RC_TAG=1.6.21-apache ./run-tests.sh     Roundcube 1.6.21
+#   RC_TAG=1.4.15-apache ./run-tests.sh     Roundcube 1.4.15 (PHP 7.4)
 #   MESSAGES_CACHE=1 ./run-tests.sh         mit messages_cache
 #   ./run-tests.sh -k quota                 weitere Argumente gehen an pytest
 #
@@ -22,8 +23,11 @@ case "$RC_TAG" in
     1.6.21-apache)
         RC_STAGE='rc1621'
         ;;
+    1.4.15-apache)
+        RC_STAGE='rc1415'
+        ;;
     *)
-        echo "Unterstützt sind die im Dockerfile digest-gepinnten RC_TAG-Werte 1.7.6-apache und 1.6.21-apache." >&2
+        echo "Unterstützt sind die im Dockerfile gepinnten RC_TAG-Werte 1.7.6-apache, 1.6.21-apache und 1.4.15-apache." >&2
         exit 1
         ;;
 esac
@@ -88,6 +92,8 @@ step "Syntaxprüfung und Unit-Tests unter PHP 8.4"
 "${compose[@]}" run --rm --no-deps phpunit || status=1
 step "Syntaxprüfung und Unit-Tests unter PHP 8.1"
 "${compose[@]}" run --rm --no-deps phpunit81 || status=1
+step "Syntaxprüfung und Unit-Tests unter PHP 7.4"
+"${compose[@]}" run --rm --no-deps phpunit74 || status=1
 
 step "Dovecot und Roundcube starten, auf Healthchecks warten"
 if ! "${compose[@]}" up --detach --wait --wait-timeout 180 \

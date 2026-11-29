@@ -20,6 +20,9 @@ $config['edit_subject_keep_original'] = false;
 
 $es_test_host = strtolower(preg_replace('/:\d+$/', '', (string) ($_SERVER['HTTP_HOST'] ?? '')));
 
+// IMAP server of a scenario, if it is not the one of the image configuration
+$es_test_imap = null;
+
 switch ($es_test_host) {
     // Storage driver from the edit_subject_testkit plugin that can simulate
     // refused deletions, no-op expunges and failing appends.
@@ -36,12 +39,12 @@ switch ($es_test_host) {
 
     // Server without UIDPLUS in the CAPABILITY list.
     case 'rc-nouidplus':
-        $config['imap_host'] = 'dovecot-nouidplus:31143';
+        $es_test_imap = 'dovecot-nouidplus';
         break;
 
     // Server with a 256 KiB quota for every account.
     case 'rc-quota':
-        $config['imap_host'] = 'dovecot-quota:31143';
+        $es_test_imap = 'dovecot-quota';
         break;
 
     // Plugin option edit_subject_keep_original enabled.
@@ -71,4 +74,13 @@ switch ($es_test_host) {
         break;
 }
 
-unset($es_test_host);
+if ($es_test_imap !== null) {
+    if (version_compare(RCMAIL_VERSION, '1.6', '<')) {
+        // Roundcube 1.4: the port is default_port of the image configuration
+        $config['default_host'] = $es_test_imap;
+    } else {
+        $config['imap_host'] = $es_test_imap . ':31143';
+    }
+}
+
+unset($es_test_host, $es_test_imap);
