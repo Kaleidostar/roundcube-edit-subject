@@ -45,8 +45,7 @@ Datum, ohne Duplikat.
 - PHP ab 7.4; keine zusätzlichen PHP-Abhängigkeiten. Getestet ist Roundcube
   1.4.15 mit PHP 7.4, Roundcube 1.6.21 und 1.7.6 mit PHP 8.4. Roundcube 1.4
   läuft nach eigener Angabe nicht unter PHP 8 (`INSTALL` von 1.4.15).
-- Roundcube 1.4 und PHP unter 8.1 unterstützt erst der Stand nach Version
-  1.0.3; er ist noch nicht veröffentlicht (siehe [CHANGELOG.md](CHANGELOG.md)).
+- Roundcube 1.4 und PHP unter 8.1 unterstützt das Plugin ab Version 1.0.4.
   Version 1.0.3 verlangt Roundcube 1.6 oder 1.7 und PHP ab 8.1.
 - IMAP-Server mit der Erweiterung **UIDPLUS** (RFC 4315), zum Beispiel Dovecot.
   Ohne UIDPLUS verweigert das Plugin die Arbeit. Roundcube würde zum Löschen
@@ -82,9 +81,9 @@ Roundcube neu laden.
    `.sha256`-Datei daneben.
 
    ```bash
-   sha256sum -c edit_subject-1.0.3.zip.sha256
+   sha256sum -c edit_subject-1.0.4.zip.sha256
    cd /pfad/zu/roundcube/plugins
-   unzip /pfad/zu/edit_subject-1.0.3.zip
+   unzip /pfad/zu/edit_subject-1.0.4.zip
    ```
 
    Die Prüfsumme deckt Übertragungsfehler auf. Sie liegt im selben Release

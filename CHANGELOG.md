@@ -6,6 +6,11 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [1.0.4] – 2026-11-29
+
+Roundcube 1.4.15 und PHP 7.4 kommen als unterstützte Umgebung hinzu. Am Ablauf
+auf dem Server ändert sich nichts.
+
 ### Hinzugefügt
 
 - Roundcube 1.4 wird unterstützt, getestet mit 1.4.15 unter PHP 7.4. Zwei
@@ -279,5 +284,6 @@ Interner Stand, nicht veröffentlicht.
   Browsertests gegen Roundcube 1.7.6 und 1.6.21 mit Dovecot 2.4.5.
 - Release-ZIP über `release.sh`, interaktive Demo in `docs/showcase.html`.
 
-[Unveröffentlicht]: https://github.com/Kaleidostar/roundcube-edit-subject/compare/1.0.3...HEAD
+[Unveröffentlicht]: https://github.com/Kaleidostar/roundcube-edit-subject/compare/1.0.4...HEAD
+[1.0.4]: https://github.com/Kaleidostar/roundcube-edit-subject/releases/tag/1.0.4
 [1.0.3]: https://github.com/Kaleidostar/roundcube-edit-subject/releases/tag/1.0.3
