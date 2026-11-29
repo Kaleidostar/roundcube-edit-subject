@@ -308,6 +308,13 @@ in der Sprache des Nutzers (Deutsch und Englisch).
 - **Sehr große Kopfbereiche** (über 4 MiB oder über 20 000 Zeilen) bearbeitet
   das Plugin nicht. Dasselbe gilt für Mails oberhalb der konfigurierten
   Gesamtgrößengrenze von standardmäßig 64 MiB.
+- **`messages_cache` mit SQLite:** Nach dem Bearbeiten aus der geöffneten
+  Mail kann Roundcube einen Eintrag ins Fehlerlog schreiben:
+  `DB Error: [19] UNIQUE constraint failed: cache_messages…`. Die Seite der
+  neuen Fassung und zwei Folgeanfragen von Roundcube legen denselben
+  Cache-Eintrag an, und Roundcubes Schreibweg dafür ist mit SQLite nicht
+  atomar. Gemessen mit 1.7.6 in einem von 34 Durchgängen. Der Cache-Eintrag
+  ist danach vorhanden, weitere Folgen hat das nicht.
 - **Roundcube 1.4, sehr lange Zeilen:** Roundcube 1.4 liest den Mailkörper
   zeilenweise vom Server, 1.6 und 1.7 lesen ihn in Stücken von 1 MB. Eine
   einzelne Zeile liegt unter 1.4 deshalb ganz im Arbeitsspeicher. Gemessen

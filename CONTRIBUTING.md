@@ -269,6 +269,18 @@ docker compose -p es-dev -f tests/docker/compose.yml exec -T roundcube \
   sh -c 'printf "pcre.jit=0\n" > /usr/local/etc/php/conf.d/zz-pcre-nojit.ini && apachectl graceful'
 ```
 
+Mit `messages_cache` kann Roundcube 1.7.6 selbst einen Eintrag ins Fehlerlog
+schreiben: `DB Error: [19] UNIQUE constraint failed: cache_messages…`. Nach dem
+Bearbeiten aus der geöffneten Mail lädt der Browser die Seite der neuen
+Fassung, und diese Seite schickt zwei weitere Anfragen für dieselbe Mail
+(Vorschaubild eines Anhangs, Seitennavigation). Alle drei legen am Ende den
+Cache-Eintrag an; `rcube_db::insert_or_update()` ist mit SQLite ein UPDATE mit
+nachfolgendem INSERT, und von zwei Anfragen ohne Treffer scheitert die zweite
+am Schlüssel. Gesehen am 29.11.2026 in einem von 34 Durchgängen des Tests
+`test_edit_from_the_opened_message`; alle Tests des Laufs waren bestanden.
+`tests/conftest.py` wertet genau diesen Eintrag im Lauf mit `messages_cache`
+nicht als Fehler, jeden anderen Eintrag weiterhin.
+
 `requests` legt Cookies für einen Hostnamen ohne Punkt wie `rc` unter
 `rc.local` ab. Ein von Hand mit `domain="rc"` gesetztes Cookie wird deshalb
 nicht gesendet. Wer einen Test mit eigenen Cookies schreibt, prüft den

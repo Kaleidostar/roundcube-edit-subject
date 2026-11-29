@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from esenv import CTL_DIR, LOG_DIR, PASSWORD, TEMP_DIR
+from esenv import CTL_DIR, LOG_DIR, MESSAGES_CACHE, PASSWORD, TEMP_DIR
 from esimap import Imap
 from esmail import load_fixture
 from esrc import Roundcube
@@ -90,6 +90,24 @@ def errorlog_since(offset):
         return fh.read().decode("utf-8", "replace")
 
 
+# Roundcube's own race, nothing of the plugin (seen with 1.7.6, SQLite and
+# messages_cache on 29.11.2026, once in 34 runs of the test that opens the
+# edited message). The page of a message that is not cached yet and the
+# requests this page sends itself (attachment thumbnail, page navigation)
+# all store the cache row when they end. rcube_db::insert_or_update() is an
+# UPDATE followed by an INSERT for SQLite; of two requests that find no row
+# the second fails with this entry. The row is there, nothing else follows.
+CACHE_RACE = re.compile(r'DB Error: \[19\] UNIQUE constraint failed: cache_messages\.user_id, '
+                        r'cache_messages\.mailbox, cache_messages\.uid \(SQL Query: INSERT INTO "cache_messages" ')
+
+
+def without_cache_race(text):
+    """Error log text without the entries of Roundcube's cache race."""
+    if not MESSAGES_CACHE:
+        return text
+    return "".join(l for l in text.splitlines(keepends=True) if not CACHE_RACE.search(l))
+
+
 def plugin_temp_files():
     return sorted(p.name for p in TEMP_DIR.iterdir() if "edit_subject" in p.name) if TEMP_DIR.exists() else []
 
@@ -119,7 +137,7 @@ def _global_checks(request):
     yield
     leftovers = plugin_temp_files()
     assert not leftovers, f"temp files left behind: {leftovers}"
-    new = errorlog_since(offset)
+    new = without_cache_race(errorlog_since(offset))
     marker = request.node.get_closest_marker("expect_errorlog")
     if marker is None:
         assert new == "", f"unexpected Roundcube error log entries:\n{new}"

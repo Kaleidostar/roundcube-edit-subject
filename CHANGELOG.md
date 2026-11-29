@@ -36,6 +36,11 @@ auf dem Server ändert sich nichts.
   kennt.
 - `composer.json`: Roundcube ab 1.4.15, Plugin-Installer `~0.2.0` oder
   `~0.3.1`. Roundcube 1.4.15 bringt den Installer 0.2.0 mit.
+- Tests: Den Logeintrag von Roundcubes eigenem Wettlauf beim Schreiben des
+  Nachrichten-Cache (`UNIQUE constraint failed: cache_messages…`, mit SQLite)
+  wertet der Lauf mit `messages_cache` nicht mehr als Fehler. Er trat am
+  29.11.2026 in einem von 34 Durchgängen auf; das README nennt ihn unter
+  „Nebenwirkungen“.
 - Dependabot schlägt für das Roundcube-Test-Image nur noch Patch-Updates vor.
   Vorher wollte es die Stufe für 1.6.21 auf 1.7.5 heben, womit der Lauf für
   die Reihe 1.6 still eine 1.7 getestet hätte.
