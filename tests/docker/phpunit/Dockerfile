@@ -20,7 +20,7 @@ COPY php74/composer.json php74/composer.lock /opt/phpunit/
 RUN composer install --working-dir=/opt/phpunit --no-interaction --no-progress \
     --no-plugins --no-scripts --classmap-authoritative
 
-FROM php:8.4-cli@sha256:6b13a8678b38ca38e4e3950be57b664ed8c8706131a0586111f68792aede4c58 AS php84
+FROM php:8.4-cli@sha256:150f2510d8d74a01a9dffa2fcaf1ec59050b9b8d6cf5c29ffa32b668f4fa0f01 AS php84
 FROM php:8.1-cli@sha256:76e563191d1ade120313a8736df24154d21da5155c0756f147c0b01bd19d9087 AS php81
 FROM php:7.4-cli@sha256:620a6b9f4d4feef2210026172570465e9d0c1de79766418d3affd09190a7fda5 AS php74
 

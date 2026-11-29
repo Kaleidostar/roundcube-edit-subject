@@ -24,6 +24,10 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
   Roundcube 1.7.7 und 1.6.22 statt 1.7.6 und 1.6.21, beide am 23.11.2026 als
   Sicherheitsupdates erschienen. Die Stufen im Dockerfile heißen jetzt `rc177` und `rc1622`, die
   Images sind per Digest festgelegt. Am Plugin ändert sich nichts.
+- Tests: Der Runner nutzt Python 3.15 statt 3.12, pytest 9.2.0 statt 9.0.3
+  und requests 2.34.2 statt 2.33.0; das PHP-8.4-Image der Unit-Tests ist auf
+  einen neueren Build desselben Releases festgelegt (weiter PHP 8.4.28).
+  Übernommen aus den Vorschlägen von Dependabot.
 - README: Bei gleichzeitiger Bearbeitung derselben Mail in einem geteilten
   Ordner kann die zweite von zwei verbleibenden Fassungen die Löschmarkierung
   tragen, die die erste Bearbeitung dem Original gesetzt hatte. Gefunden mit

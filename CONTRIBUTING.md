@@ -432,8 +432,8 @@ zieht Dependabot nicht mit. Wer Playwright hebt, liest die Revision aus
 Revision bringen, dann bleibt der Vorschlag rot.
 `test_00_environment.py` prüft die laufende Roundcube-Version, PHP nur auf die
 Reihe: 7.4 unter Roundcube 1.4, sonst die Hauptversion 8. Gemessen am
-23.11.2026, die Zeilen zu Roundcube 1.4.15 und PHP 7.4 und zu den Images
-1.7.7 und 1.6.22 am 29.11.2026:
+23.11.2026, die Zeilen zu Roundcube 1.4.15 und PHP 7.4, zu den Images
+1.7.7 und 1.6.22 und zum Runner am 29.11.2026:
 
 | Teil | Versionen |
 |---|---|
@@ -442,7 +442,7 @@ Reihe: 7.4 unter Roundcube 1.4, sonst die Hauptversion 8. Gemessen am
 | PHPUnit-Images | PHP 8.4.28 mit PCRE 10.44 und PHP 8.1.34 mit PCRE 10.39, beide PHPUnit 10.5.67; PHP 7.4.33 mit PCRE 10.35 und PHPUnit 9.6.39 |
 | IMAP-Server | Dovecot 2.4.5 |
 | Datenbank der Lasttests (`postgres:17-alpine`, gemessen am 29.11.2026) | PostgreSQL 17.12 |
-| Runner | Python 3.12.16, pytest 9.0.3, requests 2.33.0, Playwright 1.64.1 mit Chromium 156.0.8078.4 |
+| Runner | Python 3.15.2, pytest 9.2.0, requests 2.34.2, Playwright 1.64.1 mit Chromium 156.0.8078.4 |
 
 Für Roundcube 1.4.15 gibt es kein offizielles Docker-Image; das letzte der
 Reihe ist `1.4.13-apache` vom 06.02.2022. Die Stufe `rc1415` in
