@@ -27,6 +27,8 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 - Tests: Der Runner nutzt Python 3.15 statt 3.12, pytest 9.2.0 statt 9.0.3
   und requests 2.34.2 statt 2.33.0; das PHP-8.4-Image der Unit-Tests ist auf
   einen neueren Build desselben Releases festgelegt (weiter PHP 8.4.28).
+  Das Composer-Image, mit dem PHPUnit installiert wird, ist auf Composer
+  2.11.3 statt 2.11.2 festgelegt; die installierten Pakete sind unverändert.
   Übernommen aus den Vorschlägen von Dependabot.
 - README: Bei gleichzeitiger Bearbeitung derselben Mail in einem geteilten
   Ordner kann die zweite von zwei verbleibenden Fassungen die Löschmarkierung

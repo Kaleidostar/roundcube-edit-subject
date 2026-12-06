@@ -6,14 +6,14 @@
 ARG PHP_STAGE=php84
 ARG PHPUNIT_STAGE=phpunit10
 
-FROM composer:2@sha256:50ea4d33fdcde1adb0f045547295faa1548b33872e5f789dae5b02ce2fb5de93 AS phpunit10
+FROM composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS phpunit10
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
 COPY composer.json composer.lock /opt/phpunit/
 RUN composer install --working-dir=/opt/phpunit --no-interaction --no-progress \
     --no-plugins --no-scripts --classmap-authoritative
 
-FROM composer:2@sha256:50ea4d33fdcde1adb0f045547295faa1548b33872e5f789dae5b02ce2fb5de93 AS phpunit9
+FROM composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS phpunit9
 
 ENV COMPOSER_ALLOW_SUPERUSER=1
 COPY php74/composer.json php74/composer.lock /opt/phpunit/
