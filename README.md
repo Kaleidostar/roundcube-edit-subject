@@ -134,7 +134,16 @@ Der Roundcube-Plugin-Installer legt das Plugin unter `plugins/edit_subject/`
 ab, prüft die Roundcube-Version und fragt, ob er es aktivieren soll. Beide
 Befehle gehören zusammen: Das Paket liegt nicht auf Packagist, ohne den
 ersten sucht Composer den Namen dort. Ohne `--update-no-dev` lädt Composer unter
-Roundcube 1.4 auch PHPUnit auf den Server.
+Roundcube 1.4, je nach Einrichtung auch unter 1.6, PHPUnit auf den Server.
+
+Unter Roundcube 1.6 und 1.7 dafür nicht Composer 2.11.3 benutzen: Sobald dort
+ein Roundcube-Plugin über Composer installiert ist, bricht diese Version fast
+jeden Aufruf mit einem `TypeError` aus Roundcubes Plugin-Installer ab, auch für
+andere Pakete (gemessen am 26.12.2026 mit 1.6.22 und 1.7.7; mit Composer 2.11.2
+und unter 1.4.15 nicht). Laut
+[Composer](https://github.com/composer/composer/releases/tag/2.11.4) ist der
+Fehler in 2.11.4 vom 09.12.2026 behoben. `composer self-update` ist von dem
+Abbruch nicht betroffen.
 
 ### Git (nur zum Entwickeln)
 
@@ -150,8 +159,7 @@ Dateien ohne Anmeldung aus (gemessen mit 1.6.21 und 1.4.15, darunter
 `.git/config` und `tests/`), Roundcube 1.7 einen Teil davon (gemessen mit 1.7.6:
 `docs/showcase.html`). Das Release-ZIP enthält nur das Plugin, ebenso eine
 Composer-Installation aus dem Archiv einer Version, wie sie der Befehl oben
-ergibt. Mit `--prefer-source` oder einer Entwicklungsfassung (`dev-main`) legt
-auch Composer einen Klon ab.
+ergibt. Mit `--prefer-source` legt auch Composer einen Klon ab.
 
 ### Docker-Image `roundcube/roundcubemail`
 
@@ -163,21 +171,26 @@ Containers in die Hauptkonfiguration ein.
 
 ### Aktualisieren
 
-Das neue Release-ZIP mit `unzip -o` über die alte Version entpacken. Ohne `-o`
-fragt `unzip` vor dem Ersetzen nach, und in einem Skript ohne Eingabe bleibt die
-alte Version liegen. Eine eigene `config.inc.php` im Plugin-Verzeichnis bleibt
-erhalten; zu Kopien aus 1.0.3 und 1.0.4 siehe „Konfiguration“. Wer Roundcubes
-`bin/jsshrink.sh` oder `bin/cssshrink.sh` benutzt, ruft sie danach wieder auf,
-sonst lädt Roundcube weiter die verkleinerten Dateien der alten Version.
+Das neue Release-ZIP über die alte Version entpacken:
+
+```bash
+cd /pfad/zu/roundcube/plugins
+unzip -o /pfad/zu/edit_subject-1.0.5.zip
+```
+
+Ohne `-o` fragt `unzip` vor dem Ersetzen nach, und in einem Skript ohne Eingabe
+bleibt die alte Version liegen. Eine eigene `config.inc.php` im
+Plugin-Verzeichnis bleibt erhalten; zu Kopien aus 1.0.3 und 1.0.4 siehe
+„Konfiguration“. Wer Roundcubes `bin/jsshrink.sh` oder `bin/cssshrink.sh`
+benutzt, ruft sie danach wieder auf, sonst lädt Roundcube weiter die
+verkleinerten Dateien der alten Version.
 
 Mit Composer: `composer update --no-dev kaleidostar/edit_subject`. Was dabei mit
 der `config.inc.php` geschieht, steht unter „Konfiguration“. Composer 2.11.3
-bricht den Befehl unter Roundcube 1.6 und 1.7 mit einem `TypeError` aus
-Roundcubes Plugin-Installer ab, und die alte Version bleibt liegen (gemessen am
-26.12.2026 mit 1.6.22 und 1.7.7; mit Composer 2.11.2 und unter 1.4.15 gelingt
-er). Dann das Release-ZIP wie oben über die alte Version entpacken.
-`--no-plugins` hilft nicht: Composer meldet damit die neue Version, ersetzt das
-Plugin aber nicht.
+bricht den Befehl unter Roundcube 1.6 und 1.7 ab (siehe oben unter „Composer“),
+und die alte Version bleibt liegen. Dann zuerst Composer aktualisieren oder das
+Release-ZIP wie oben über die alte Version entpacken. `--no-plugins` hilft
+nicht: Composer meldet damit die neue Version, ersetzt das Plugin aber nicht.
 
 Zum Schluss offene Roundcube-Fenster neu laden. Bis dahin arbeiten sie mit dem
 alten Skript, und Korrekturen am Dialog und an der Auswahl wirken dort noch
