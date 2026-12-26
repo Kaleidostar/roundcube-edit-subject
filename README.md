@@ -90,9 +90,9 @@ Roundcube neu laden.
    `.sha256`-Datei daneben.
 
    ```bash
-   sha256sum -c edit_subject-1.0.4.zip.sha256
+   sha256sum -c edit_subject-1.0.5.zip.sha256
    cd /pfad/zu/roundcube/plugins
-   unzip /pfad/zu/edit_subject-1.0.4.zip
+   unzip /pfad/zu/edit_subject-1.0.5.zip
    ```
 
    Die Prüfsumme deckt Übertragungsfehler auf. Sie liegt im selben Release
@@ -159,6 +159,19 @@ Das entpackte Release-ZIP (nicht einen Klon, siehe oben) nach
 `ROUNDCUBEMAIL_PLUGINS` aufnehmen. Optionen des Plugins gehören in eine eigene
 PHP-Datei unter `/var/roundcube/config/`; das Image bindet sie beim Start des
 Containers in die Hauptkonfiguration ein.
+
+### Aktualisieren
+
+Das neue Release-ZIP mit `unzip -o` über die alte Version entpacken. Ohne `-o`
+fragt `unzip` vor dem Ersetzen nach, und in einem Skript ohne Eingabe bleibt die
+alte Version liegen. Eine eigene `config.inc.php` im Plugin-Verzeichnis bleibt
+erhalten; zu Kopien aus 1.0.3 und 1.0.4 siehe „Konfiguration“. Wer Roundcubes
+`bin/jsshrink.sh` oder `bin/cssshrink.sh` benutzt, ruft sie danach wieder auf,
+sonst lädt Roundcube weiter die verkleinerten Dateien der alten Version.
+
+Zum Schluss offene Roundcube-Fenster neu laden. Bis dahin arbeiten sie mit dem
+alten Skript, und Korrekturen am Dialog und an der Auswahl wirken dort noch
+nicht.
 
 ## Konfiguration
 
@@ -279,7 +292,9 @@ Verschieben eingeschlossen, macht das Plugin nicht rückgängig.
 8. Die Kopie prüfen: Größe, Header-Block, dekodierter Betreff, vollständige
    Flag-Menge und INTERNALDATE. Der Körper wird mit SHA-256 bytegenau mit dem
    zuvor gesendeten Körper verglichen. Ist etwas falsch, wird die Kopie
-   entfernt. Hat ein anderes Programm das Original inzwischen geändert oder
+   entfernt. Kam sie beim Prüfen nur unvollständig an, ist die Verbindung schon
+   geschlossen (Schritt 5); dann bleiben beide Fassungen, und das Plugin meldet
+   das. Hat ein anderes Programm das Original inzwischen geändert oder
    entfernt, sagt die Meldung das, statt es „unverändert“ zu nennen.
 9. Das Original noch einmal lesen. Hat ein anderes Programm es inzwischen
    geändert, verschoben oder gelöscht, gilt dessen Änderung: Die Kopie wird
@@ -503,7 +518,7 @@ make test-all    # Roundcube 1.7.7, 1.6.22, 1.4.15 und 1.7.7 mit messages_cache
 Dazu kommen Lasttests mit 100 gleichzeitigen Nutzern. Alle speichern im selben
 Augenblick, arbeiten über längere Zeit nebeneinander, öffnen mehrere Tabs je
 Konto und teilen sich einen Ordner; nach jedem Szenario wird jedes Postfach
-über IMAP geprüft. Ergebnis vom 29.11.2026 unter Roundcube 1.7.6, 1.6.21 und
+über IMAP geprüft. Ergebnis vom 26.12.2026 unter Roundcube 1.7.7, 1.6.22 und
 1.4.15: Jede Bearbeitung, die gelingen musste, gelang; jede, die die Tests
 absichtlich scheitern ließen, ließ ihre Mail unverändert; keine Mail ging
 verloren. Zwei Fassungen blieben nur, wo alle 100 Nutzer dieselbe Mail im

@@ -6,8 +6,14 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+## [1.0.5] – 2026-12-26
+
 Korrekturen aus dem vierten Sicherheitsaudit vom 25.12.2026, dazu Lasttests und
 neuere Versionen in der Testumgebung.
+
+Nach der Aktualisierung offene Roundcube-Fenster neu laden. Bis dahin arbeiten
+sie mit dem alten Skript, und die ersten vier Punkte unter „Sicherheit“ wirken
+dort nicht.
 
 ### Sicherheit
 
@@ -55,7 +61,8 @@ neuere Versionen in der Testumgebung.
   wartet (Roundcube 1.6 und 1.7), oder wenn das Temp-Verzeichnis voll ist.
 - Bricht PHP eine Bearbeitung am Speicher- oder Zeitlimit ab, löscht die nächste
   Bearbeitung im selben Konto, was im Temp-Verzeichnis liegen blieb. Die
-  Einträge zu 1.0.2 und 1.0.3 sagen dazu mehr zu, als diese Versionen halten:
+  Einträge zu 1.0.2 und 1.0.3 im CHANGELOG sagen dazu mehr zu, als diese
+  Versionen halten:
   Unter Roundcube 1.6 und 1.7 konnten Temp-Datei und Sperrdatei nach einem
   solchen Abbruch liegen bleiben, und über wiederholte Abbrüche ließ sich das
   Temp-Verzeichnis weiter füllen. Temp-Dateien von 1.0.4 und älter löscht
@@ -101,8 +108,9 @@ neuere Versionen in der Testumgebung.
   im Quelltext von Citadel, nicht gemessen.
 - Bleiben beide Fassungen oder lässt sich am Ende nicht prüfen, ob das Original
   weg ist, sagt die Meldung jetzt dazu, dass eine Fassung zum Löschen markiert
-  sein kann und verschwindet, sobald der Ordner gepackt wird. Wer die andere
-  löschte, verlor bisher beide.
+  sein kann und verschwindet, sobald der Ordner gepackt wird. Wer dann die
+  andere löscht, verliert beide; bisher stand davon nichts in der Meldung.
+- README: neuer Abschnitt „Aktualisieren“.
 - README: NUL-Bytes in einer Mail werden durch die Bearbeitung zu 0x80, weil
   Dovecot sie so ausliefert. „Bytegenau“ galt für sie nicht. Dazu neue
   Abschnitte über ein zweites Fenster während des Speicherns und über einen
@@ -422,6 +430,7 @@ Interner Stand, nicht veröffentlicht.
   Browsertests gegen Roundcube 1.7.6 und 1.6.21 mit Dovecot 2.4.5.
 - Release-ZIP über `release.sh`, interaktive Demo in `docs/showcase.html`.
 
-[Unveröffentlicht]: https://github.com/Kaleidostar/roundcube-edit-subject/compare/1.0.4...HEAD
+[Unveröffentlicht]: https://github.com/Kaleidostar/roundcube-edit-subject/compare/1.0.5...HEAD
+[1.0.5]: https://github.com/Kaleidostar/roundcube-edit-subject/releases/tag/1.0.5
 [1.0.4]: https://github.com/Kaleidostar/roundcube-edit-subject/releases/tag/1.0.4
 [1.0.3]: https://github.com/Kaleidostar/roundcube-edit-subject/releases/tag/1.0.3
