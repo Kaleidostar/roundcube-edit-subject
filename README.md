@@ -169,6 +169,9 @@ erhalten; zu Kopien aus 1.0.3 und 1.0.4 siehe „Konfiguration“. Wer Roundcube
 `bin/jsshrink.sh` oder `bin/cssshrink.sh` benutzt, ruft sie danach wieder auf,
 sonst lädt Roundcube weiter die verkleinerten Dateien der alten Version.
 
+Mit Composer: `composer update kaleidostar/edit_subject`. Was dabei mit der
+`config.inc.php` geschieht, steht unter „Konfiguration“.
+
 Zum Schluss offene Roundcube-Fenster neu laden. Bis dahin arbeiten sie mit dem
 alten Skript, und Korrekturen am Dialog und an der Auswahl wirken dort noch
 nicht.

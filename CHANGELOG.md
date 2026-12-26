@@ -59,6 +59,8 @@ dort nicht.
   die Verbindung. Bisher konnte der Rest der Mail als Antwort auf den nächsten
   Befehl gelten. Dazu kommt es, wenn der Server länger schweigt, als Roundcube
   wartet (Roundcube 1.6 und 1.7), oder wenn das Temp-Verzeichnis voll ist.
+  Geschieht das beim Prüfen der neuen Fassung, bleiben jetzt beide Fassungen im
+  Ordner, und das Plugin meldet das.
 - Bricht PHP eine Bearbeitung am Speicher- oder Zeitlimit ab, löscht die nächste
   Bearbeitung im selben Konto, was im Temp-Verzeichnis liegen blieb. Die
   Einträge zu 1.0.2 und 1.0.3 im CHANGELOG sagen dazu mehr zu, als diese
