@@ -43,7 +43,7 @@ neuere Versionen in der Testumgebung.
   Fassungen, jetzt in 13 von 200. Den Rest erklärt die Dauer des Verschiebens
   selbst, siehe README. Entfernt das andere Programm die neue Fassung genau
   dann, wenn das Plugin das Original löscht, ist die Mail weiterhin weg; das
-  Plugin meldet es.
+  Plugin meldet, dass sie fehlt oder dass sich das Ergebnis nicht prüfen ließ.
 - Nennt der Server eine zu kleine Größe, fehlte der neuen Fassung das Ende, und
   das Plugin meldete Erfolg. Bei Dovecot steht die Größe im Dateinamen des
   Maildir und kann nach einer fehlerhaften Migration falsch sein. Das Plugin

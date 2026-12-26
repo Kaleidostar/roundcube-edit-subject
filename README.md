@@ -363,12 +363,13 @@ in der Sprache des Nutzers (Deutsch und Englisch).
   eine; verloren ging die Mail nie (29.11.2026).
 - **Andere Programme am selben Ordner:** Zwischen der letzten Prüfung und dem
   Löschen des Originals liegt der Löschbefehl selbst. Entfernt ein anderes
-  Programm die Kopie genau dann, ist die Mail weg; das Plugin meldet das.
-  Verschiebt es das Original genau dann, liegt die Mail danach zweimal vor,
-  die neue Fassung im Ordner, die alte im Ziel, und das Plugin meldet Erfolg.
-  Dieses Fenster ist so lang wie das Verschieben selbst; in der
-  Testumgebung mit Dovecot 2.4.5 waren das in drei gemessenen Durchgängen
-  22 bis 30 ms. Schließen lässt es sich mit IMAP nicht.
+  Programm die Kopie genau dann, ist die Mail weg; das Plugin meldet, dass sie
+  fehlt oder dass sich das Ergebnis nicht prüfen ließ. Verschiebt es das
+  Original genau dann, liegt die Mail danach zweimal vor, die neue Fassung im
+  Ordner, die alte im Ziel, und das Plugin meldet Erfolg. Dieses Fenster ist so
+  lang wie das Verschieben selbst; in der Testumgebung mit Dovecot 2.4.5 waren
+  das in drei gemessenen Durchgängen 22 bis 30 ms. Schließen lässt es sich mit
+  IMAP nicht.
 - **Zweites Fenster während des Speicherns:** Der offene Dialog hält nur das
   eigene Fenster fest, und nur, solange ihn niemand schließt. Roundcube
   schreibt am Ende einer Anfrage die Sitzungswerte zurück, die es am Anfang
