@@ -5,7 +5,8 @@
  *
  * Included by the official image from /var/roundcube/config. The runner
  * reaches the same Roundcube container under several host names; each name
- * selects one test scenario. Nothing in here belongs on a real server.
+ * selects one test scenario. The options in ../plugin-config.inc.php come
+ * after these and win. Nothing in here belongs on a real server.
  */
 
 // Logs and temp files go to volumes the test runner can read.
@@ -78,6 +79,17 @@ switch ($es_test_host) {
     // with a server that lacks LITERAL+. All Dovecot instances here have it.
     case 'rc-nolit':
         $config['imap_disabled_caps'] = ['LITERAL+'];
+        break;
+
+    // The options file of the plugin sets a smaller limit than this one.
+    case 'rc-pluginfile':
+        $config['edit_subject_max_message_size'] = '1M';
+        break;
+
+    // Every address carries a token of the session. Roundcube then looks at
+    // that one only and no longer at the request token.
+    case 'rc-secureurls':
+        $config['use_secure_urls'] = true;
         break;
 }
 

@@ -27,6 +27,8 @@ services:
     volumes:
       - ./dovecot/common.conf:/etc/dovecot/conf.d/zz-edit-subject-10-common.conf:ro
       - ./dovecot/main.conf:/etc/dovecot/conf.d/zz-edit-subject-20-main.conf:ro
+      # shared with the runner: some tests rename or shorten a message's file
+      - vmail:/srv/vmail
 
   dovecot-nouidplus:
     <<: *dovecot
@@ -61,12 +63,15 @@ services:
       - ../..:/var/www/html/plugins/edit_subject:ro
       - ./roundcube/testkit:/var/www/html/plugins/edit_subject_testkit:ro
       - ./roundcube/config:/var/roundcube/config:ro
+      # Roundcube looks here for the options of a plugin whose own directory
+      # has no config.inc.php
+      - ./roundcube/plugin-config.inc.php:/var/www/html/config/edit_subject.inc.php:ro
       - rc-logs:/var/roundcube/logs
       - rc-temp:/var/roundcube/temp
       - rc-ctl:/var/roundcube/testctl
     networks:
       default:
-        aliases: [rc, rc-sim, rc-noacl, rc-nouidplus, rc-quota, rc-keep, rc-small, rc-badsize, rc-forcecaps, rc-nolit]
+        aliases: [rc, rc-sim, rc-noacl, rc-nouidplus, rc-quota, rc-keep, rc-small, rc-badsize, rc-forcecaps, rc-nolit, rc-pluginfile, rc-secureurls]
     depends_on:
       dovecot:
         condition: service_healthy
@@ -130,6 +135,7 @@ services:
       - rc-logs:/rc/logs:ro
       - rc-temp:/rc/temp:ro
       - rc-ctl:/rc/ctl
+      - vmail:/rc/vmail
     working_dir: /src/tests
     command: ["python3", "-m", "pytest"]
     depends_on:
@@ -141,6 +147,7 @@ volumes:
   rc-logs:
   rc-temp:
   rc-ctl:
+  vmail:
 
 networks:
   # The tests need no way out: the containers only talk to each other. They

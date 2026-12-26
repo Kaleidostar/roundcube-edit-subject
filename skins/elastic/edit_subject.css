@@ -2,3 +2,10 @@
 .popupmenu a.edit-subject:before {
     content: "\f303"; /* pencil */
 }
+
+/* On a phone Elastic shows messages where the buttons of the dialog are */
+@media screen and (max-width: 480px) {
+    body:has(.edit-subject-dialog) #messagestack {
+        bottom: 4.2rem;
+    }
+}

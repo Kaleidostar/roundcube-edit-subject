@@ -41,6 +41,10 @@ final class EngineTest extends TestCase
 
     protected function tearDown(): void
     {
+        // PHPUnit 9 keeps every test until the end of the run, and some of
+        // the messages have 6 MB
+        unset($this->store);
+
         $this->assertSame([], glob($this->tmp . '/*'), 'no temporary files left');
         rmdir($this->tmp);
     }
@@ -61,6 +65,51 @@ final class EngineTest extends TestCase
     private function lock_path(int $uid): string
     {
         return $this->tmp . '/RCMTEMPedit_subject.' . sha1('') . '.lock';
+    }
+
+    /** Temporary files that hold a message right now. */
+    private function temp_files(): array
+    {
+        return array_values(array_diff(glob($this->tmp . '/*'), [$this->lock_path(5)]));
+    }
+
+    /**
+     * An edit in a PHP process of its own: what a request leaves behind
+     * shows only when it has ended. FakeStore comes from this file, which
+     * needs no more of PHPUnit than the name of its base class.
+     *
+     * @param string $before PHP code before the edit, $store is the FakeStore
+     * @param string $after  PHP code after the edit, $result is its result
+     *
+     * @return string What the process has printed
+     */
+    private function edit_in_child(string $before, string $after = ''): string
+    {
+        $code = <<<'PHP'
+            namespace PHPUnit\Framework {
+                class TestCase {}
+            }
+
+            namespace {
+                [, $unit, $tmp] = $argv;
+                require $unit . '/bootstrap.php';
+                require $unit . '/EngineTest.php';
+
+                $store = new FakeStore($tmp);
+                $store->add(5, "Subject: Old\r\n\r\nthe mail\r\n", [], '05-Mar-2019 14:22:01 +0100');
+                $store->next_uid = 10;
+                BEFORE
+                $result = (new edit_subject_engine($store, $tmp, 'RCMTEMPedit_subject'))->run('INBOX', 5, 'New');
+                AFTER
+            }
+            PHP;
+
+        $code = strtr($code, ['BEFORE' => $before, 'AFTER' => $after]);
+        exec(implode(' ', array_map('escapeshellarg', [
+            PHP_BINARY, '-d', 'display_errors=1', '-d', 'log_errors=0', '-d', 'memory_limit=64M', '-r', $code, '--', __DIR__, $this->tmp,
+        ])) . ' 2>&1', $out);
+
+        return implode("\n", $out);
     }
 
     private function assertUntouched(): void
@@ -246,12 +295,15 @@ final class EngineTest extends TestCase
 
     public function testShortStoredBodyFetchFailsVerification(): void
     {
+        // The rest of the body may still be on its way, so nothing more is
+        // asked on this connection (test case 67): both versions stay.
         $this->store->short_body_uids = [10];
 
         $result = $this->run_edit();
 
-        $this->assertSame('errorverify', $result['code']);
-        $this->assertUntouched();
+        $this->assertSame('errorbothexist', $result['code']);
+        $this->assertNotContains(['delete', 5], $this->store->calls);
+        $this->assertSame([1, 5, 9, 10], array_keys($this->store->messages));
         $this->assertStringContainsString('body differs', implode("\n", $this->log));
     }
 
@@ -573,7 +625,9 @@ final class EngineTest extends TestCase
     {
         // test case 51
         // "not found" proves nothing for a copy this connection has never
-        // seen: it may only be invisible so far
+        // seen: it may only be invisible so far. Here the server refuses to
+        // delete it as well.
+        $this->store->refuse_delete = [10];
         $this->store->after_append = function (FakeStore $store) {
             unset($store->messages[5], $store->messages[10]);
         };
@@ -1092,8 +1146,9 @@ final class EngineTest extends TestCase
     {
         // test case 46: the server named a UID, but the answer that says
         // for which folder was gone (another plugin had talked to the
-        // server). Under that UID lies a message of someone else.
-        $this->store->add(12, "Subject: not the copy\r\n\r\nz\r\n", [], '03-Jan-2020 00:00:00 +0000');
+        // server). Under that UID lies a message of someone else, here one
+        // that differs from the copy in nothing but the subject.
+        $this->store->add(12, self::HEADER . self::BODY, [], '03-Jan-2020 00:00:00 +0000');
         $this->store->next_uid = 13;
         $this->store->append_result = 12;
         $this->store->append_confirmed = false;
@@ -1104,6 +1159,24 @@ final class EngineTest extends TestCase
         $this->assertNotContains(['delete', 12], $this->store->calls);
         $this->assertSame('errorbothexist', $result['code']);
         $this->assertArrayHasKey(5, $this->store->messages);
+    }
+
+    public function testMessageThatBeginsLikeTheCopyIsNeverDeleted(): void
+    {
+        // test case 46: the copy has no empty line behind its header. The
+        // other message begins with the same bytes and goes on.
+        $header = "From: a@example.test\r\nSubject: Old\r\n";
+        $this->store->add(20, $header, [], self::DATE);
+        $this->store->add(30, str_replace('Old', 'New', $header) . "To: b@example.test\r\n\r\nz\r\n", [], self::DATE);
+        $this->store->next_uid = 31;
+        $this->store->append_result = 30;
+        $this->store->append_confirmed = false;
+
+        $result = $this->engine()->run('INBOX', 20, 'New');
+
+        $this->assertNotSame('ok', $result['status']);
+        $this->assertNotContains(['delete', 30], $this->store->calls);
+        $this->assertArrayHasKey(20, $this->store->messages);
     }
 
     public function testUnconfirmedCopyIsRemovedOnceItIsRecognized(): void
@@ -1178,6 +1251,561 @@ final class EngineTest extends TestCase
 
         $this->assertSame('errorfetch', $result['code']);
         $this->assertSame([], $this->store->writes());
+        $this->assertSame([], $this->store->body_limits, 'no body is fetched without its header');
+    }
+
+    // -- fourth audit of 25.12.2026 (test cases 63 and 66 to 68) ------------------
+
+    public function testCopyGoneBetweenTheLastTwoQuestionsKeepsTheOriginal(): void
+    {
+        // test case 63: the copy is still there when its flags are read for
+        // the last time, the next answer names its removal. Deleting the
+        // original now would leave nothing.
+        $this->store->before['exists'] = function (FakeStore $store, array $args) {
+            if ($args[1] === 10) {
+                unset($store->messages[10]);
+            }
+        };
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorcopygone', $result['code']);
+        $this->assertSame([['message_info', 10], ['exists', 10]], array_slice($this->store->calls, -2));
+        $this->assertNotContains(['delete', 5], $this->store->calls);
+        $this->assertUntouched();
+    }
+
+    public static function answersThatNameNoRemoval(): array
+    {
+        return ['still there' => [true], 'no answer' => [false]];
+    }
+
+    /** @dataProvider answersThatNameNoRemoval */
+    #[\PHPUnit\Framework\Attributes\DataProvider('answersThatNameNoRemoval')]
+    public function testOriginalThatCannotBeReadAgainIsNotGone(bool $answered): void
+    {
+        // test case 63, the other way round: size and date of the original
+        // do not arrive any more, but nothing says that it was removed. So
+        // the copy is not taken back either.
+        $this->store->after_append = function (FakeStore $store) use ($answered) {
+            $store->invisible = [5];
+            $store->ghosts = [5];
+            $store->exists_unknown_after_delete = !$answered;
+        };
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorbothexist', $result['code']);
+        $this->assertSame([['append', null]], $this->store->writes(), 'neither of the two is deleted');
+    }
+
+    public function testCopyThatStaysWithoutTheOriginalIsTheOnlyVersion(): void
+    {
+        // test case 63: another client has removed the original, and the copy
+        // cannot be taken back. "Both versions exist" would not be true.
+        $this->store->noop_expunge = [10];
+        $this->store->after_append = function (FakeStore $store) {
+            unset($store->messages[5]);
+        };
+
+        $result = $this->run_edit();
+
+        $this->assertSame('erroruncertain', $result['code']);
+        $this->assertSame([1, 9, 10], array_keys($this->store->messages));
+        $this->assertNotContains('\\Deleted', $this->store->messages[10]['flags'], 'it does not go with the next expunge');
+    }
+
+    public static function unusualMessages(): array
+    {
+        return [
+            // message, its subject, the message with the new subject
+            'no body' => ["From: a@example.test\r\nSubject: Old\r\n\r\n", 'Old', "From: a@example.test\r\nSubject: New subject\r\n\r\n"],
+            'header block only, no empty line' => ["From: a@example.test\r\nSubject: Old\r\n", 'Old', "From: a@example.test\r\nSubject: New subject\r\n"],
+            'no line end at all' => ['Subject: Old', 'Old', "Subject: New subject\r\n"],
+            'no subject and no line end' => ['From: a@example.test', '', "From: a@example.test\r\nSubject: New subject\r\n"],
+            'starts with the empty line' => ["\r\nbody\r\n", '', "Subject: New subject\r\n\r\nbody\r\n"],
+            'body of one byte' => ["Subject: Old\r\n\r\nx", 'Old', "Subject: New subject\r\n\r\nx"],
+        ];
+    }
+
+    /** @dataProvider unusualMessages */
+    #[\PHPUnit\Framework\Attributes\DataProvider('unusualMessages')]
+    public function testUnusualMessageIsEdited(string $raw, string $subject, string $edited): void
+    {
+        // test case 66: unusual, but complete. None of them may be taken for
+        // a message that was cut off.
+        $this->store->add(20, $raw, ['\\Seen'], self::DATE);
+        $this->store->next_uid = 21;
+
+        $loaded = $this->engine()->load('INBOX', 20);
+        $this->assertSame(['ok', $subject], [$loaded['status'], $loaded['subject']]);
+
+        $result = $this->engine()->run('INBOX', 20, 'New subject', false, $subject);
+        $this->assertSame('ok', $result['status'], implode("\n", $this->log));
+        $this->assertSame([1, 5, 9, 21], array_keys($this->store->messages));
+        $this->assertSame($edited, $this->store->messages[21]['raw']);
+    }
+
+    public function testUnconfirmedCopyWithoutAnEmptyLineIsRecognized(): void
+    {
+        // test case 66: the copy is a header block and nothing else. Only
+        // its size tells that from a block that was cut off - also when the
+        // copy has to be recognized before it is taken back.
+        $this->store->add(20, "From: a@example.test\r\nSubject: Old\r\n", [], self::DATE);
+        $this->store->next_uid = 21;
+        $this->store->append_confirmed = false;
+        $this->store->defect = 'change_date';
+
+        $result = $this->engine()->run('INBOX', 20, 'New subject');
+
+        $this->assertSame('errorverify', $result['code']);
+        $this->assertSame([1, 5, 9, 20], array_keys($this->store->messages), 'the copy is taken back');
+    }
+
+    public function testMessageTheServerDoesNotReadIsNotEdited(): void
+    {
+        // test case 66: the size is too small, here by the whole body, and
+        // the server refuses the request that would bring it to light.
+        // Nothing arrives then, and nothing is what the size promises.
+        $this->store->sizes = [5 => strlen(self::HEADER)];
+        $this->store->body_refused = [5];
+
+        $this->assertSame('errorfetch', $this->run_edit()['code']);
+        $this->assertSame([], $this->store->writes());
+        $this->assertUntouched();
+    }
+
+    public function testCopyTheServerDoesNotReadIsTakenBack(): void
+    {
+        // test case 66: the same with the copy of a message without a body
+        $this->store->add(20, "Subject: Old\r\n\r\n", [], self::DATE);
+        $this->store->next_uid = 21;
+        $this->store->body_refused = [21];
+
+        $this->assertSame('errorverify', $this->engine()->run('INBOX', 20, 'New subject')['code']);
+        $this->assertSame([['append', null], ['delete', 21]], $this->store->writes());
+        $this->assertSame([1, 5, 9, 20], array_keys($this->store->messages));
+    }
+
+    public function testHeaderIsFetchedWithTheSizeOfItsMessage(): void
+    {
+        // test case 66
+        $original = strlen(self::HEADER . self::BODY);
+        $copy = $original + strlen(', longer');
+
+        $this->engine()->load('INBOX', 5);
+        $this->assertSame([$original], $this->store->header_sizes);
+
+        // the header of the copy is read twice: when the copy is checked and
+        // - its UID is not confirmed - before it is taken back
+        $this->store->header_sizes = [];
+        $this->store->append_confirmed = false;
+        $this->store->defect = 'corrupt_body';
+        $this->assertSame('errorverify', $this->run_edit('Old subject, longer')['code']);
+        $this->assertSame([$original, $copy, $copy], $this->store->header_sizes);
+    }
+
+    public function testNoSubjectIsShownWithoutAHeader(): void
+    {
+        // test case 67: an empty subject in the dialog would look like the
+        // subject of the message
+        $this->store->header_unreadable = [5];
+        $this->store->add(20, '', [], self::DATE);  // not a single byte
+
+        foreach ([5, 20] as $uid) {
+            $result = $this->engine()->load('INBOX', $uid);
+            $this->assertSame('error', $result['status'], "UID {$uid}");
+            $this->assertNull($result['subject'], "UID {$uid}");
+        }
+
+        // and there is nothing to edit either
+        $this->assertSame('errorfetch', $this->engine()->run('INBOX', 20, 'New subject')['code']);
+        $this->assertSame([], $this->store->writes());
+    }
+
+    public function testCopyWhoseHeaderCannotBeReadIsTakenBack(): void
+    {
+        // test case 67, with an empty subject: that is what a header that
+        // did not arrive would be read as
+        $this->store->header_unreadable = [10];
+
+        $result = $this->run_edit('');
+
+        $this->assertSame('errorverify', $result['code']);
+        $this->assertSame([['append', null], ['delete', 10]], $this->store->writes());
+        $this->assertUntouched();
+    }
+
+    public function testUnconfirmedCopyWhoseHeaderCannotBeReadIsLeftAlone(): void
+    {
+        // test case 67: nobody can tell whose message has that UID
+        $this->store->header_unreadable = [10];
+        $this->store->append_confirmed = false;
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorbothexist', $result['code']);
+        $this->assertSame([['append', null]], $this->store->writes(), 'nothing is deleted');
+    }
+
+    public function testUnconfirmedCopyNeverSeenIsLeftAlone(): void
+    {
+        // test case 67: not even a message shows up under that UID, so
+        // nobody can tell whether there is a copy
+        $this->store->invisible = [10];
+        $this->store->append_confirmed = false;
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorappendunknown', $result['code']);
+        $this->assertSame([['append', null]], $this->store->writes(), 'nothing is deleted');
+    }
+
+    public function testConnectionGivenUpWithinTheHeaderOfTheCopy(): void
+    {
+        // test case 67: the header of the copy stops arriving, and
+        // edit_subject_storage closes the connection. From then on nothing
+        // can be found out and nothing be taken back.
+        $this->store->header_cut = [10 => 30];
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorbothexist', $result['code']);
+        $this->assertNotContains(['delete', 5], $this->store->calls);
+        $this->assertSame([1, 5, 9, 10], array_keys($this->store->messages));
+    }
+
+    public function testLeftoversOfAnAccountGoWithItsNextEdit(): void
+    {
+        // test case 68: aborted requests have left files behind
+        $mine = 'RCMTEMPedit_subject.' . sha1('user@host') . '.';
+        $other = 'RCMTEMPedit_subject.' . sha1('other@host') . '.';
+        $foreign = [$other . 'AbCdEf', $other . 'lock', 'RCMTEMPedit_subjectAbCdEf', 'RCMTEMPmsgAbCdEf', 'saved.' . $mine . 'AbCdEf'];
+
+        foreach (array_merge([$mine . 'AbCdEf', $mine . 'GhIjKl', $mine . 'lock'], $foreign) as $name) {
+            file_put_contents($this->tmp . '/' . $name, 'a message');
+            touch($this->tmp . '/' . $name, time() - 3 * 86400);
+        }
+
+        $during = null;
+        $this->store->after_append = function () use ($mine, &$during) {
+            $during = count(glob($this->tmp . '/' . $mine . '*'));
+        };
+
+        $engine = new edit_subject_engine($this->store, $this->tmp, 'RCMTEMPedit_subject', null, 'user@host');
+
+        $this->assertSame('ok', $engine->run('INBOX', 5, 'New subject')['status']);
+        $this->assertSame(2, $during, 'the lock file and one message, never more');
+        $this->assertEqualsCanonicalizing($foreign, array_map('basename', glob($this->tmp . '/*')), 'files of others stay');
+
+        array_map('unlink', glob($this->tmp . '/*'));
+    }
+
+    public function testFilesOfARunningEditAreNoLeftovers(): void
+    {
+        // test case 68: another request of this account is at work
+        $running = fopen($this->lock_path(5), 'x');
+        $this->assertTrue(flock($running, LOCK_EX | LOCK_NB));
+        $file = $this->tmp . '/RCMTEMPedit_subject.' . sha1('') . '.AbCdEf';
+        file_put_contents($file, 'its message');
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorbusy', $result['code']);
+        $this->assertFileExists($this->lock_path(5));
+        $this->assertFileExists($file);
+        $this->assertSame('its message', file_get_contents($file));
+
+        fclose($running);
+        unlink($this->lock_path(5));
+        unlink($file);
+    }
+
+    public static function earlyEnds(): array
+    {
+        return [
+            // what happens within the APPEND, what PHP prints then
+            'exit' => ['exit("the end");', 'the end'],
+            'uncaught exception' => ['throw new RuntimeException("the end");', 'Uncaught RuntimeException: the end'],
+            'out of memory' => ['str_repeat("x", 1 << 30);', 'Allowed memory size'],
+        ];
+    }
+
+    /** @dataProvider earlyEnds */
+    #[\PHPUnit\Framework\Attributes\DataProvider('earlyEnds')]
+    public function testNothingIsLeftWhenTheRequestEndsEarly(string $end, string $printed): void
+    {
+        // test case 68
+        $out = $this->edit_in_child('$store->after_append = function () use ($tmp) {
+            echo count(glob("$tmp/*")), " files\n";
+            ' . $end . '
+        };');
+
+        $this->assertStringStartsWith("2 files\n", $out, 'the lock file and the message');
+        $this->assertStringContainsString($printed, $out);
+        $this->assertSame([], glob($this->tmp . '/*'));
+    }
+
+    public function testLeftoversOfAFatalErrorGoWithTheNextEdit(): void
+    {
+        // test case 68: Roundcube 1.6 and 1.7 end the request themselves
+        // after a fatal error. Their shutdown function comes first and calls
+        // exit; PHP skips all others then, those of the plugin included.
+        $out = $this->edit_in_child('
+            register_shutdown_function(function () {
+                if ((error_get_last()["type"] ?? 0) === E_ERROR) {
+                    exit;
+                }
+            });
+            $store->after_append = function () {
+                str_repeat("x", 1 << 30);
+            };');
+
+        $this->assertStringContainsString('Allowed memory size', $out);
+        $this->assertFileExists($this->lock_path(5));
+        $this->assertCount(1, $this->temp_files());
+        $this->assertStringContainsString('the mail', file_get_contents($this->temp_files()[0]));
+
+        $this->assertSame('ok', $this->run_edit()['status']);
+        $this->assertSame([], glob($this->tmp . '/*'));
+    }
+
+    // -- checks no test asked for until the fourth audit (test case 70) -----------
+
+    public function testCopyThatCannotBeComparedIsTakenBack(): void
+    {
+        // The copy has the right length and a damaged body. That shows only
+        // in the comparison, and the file to compare it with is gone.
+        $this->store->defect = 'corrupt_body';
+        $this->store->after_append = function () {
+            array_map('unlink', $this->temp_files());
+        };
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorverify', $result['code']);
+        $this->assertNotContains(['delete', 5], $this->store->calls);
+        $this->assertUntouched();
+        $this->assertStringContainsString('body could not be read for comparison', implode("\n", $this->log));
+    }
+
+    public function testSizeSmallerThanTheHeaderStopsBeforeTheBody(): void
+    {
+        // One byte less than the header: the limit for the body would be 0,
+        // and that means "no limit" to the store.
+        $this->store->sizes = [5 => strlen(self::HEADER) - 1];
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorfetch', $result['code']);
+        $this->assertSame([], $this->store->body_limits, 'no body is fetched');
+        $this->assertSame([], $this->store->writes());
+        $this->assertUntouched();
+    }
+
+    public static function kindsOfLinks(): array
+    {
+        return ['symbolic link' => ['symlink'], 'hard link' => ['link']];
+    }
+
+    /** @dataProvider kindsOfLinks */
+    #[\PHPUnit\Framework\Attributes\DataProvider('kindsOfLinks')]
+    public function testMessageIsNotWrittenThroughALink(string $link): void
+    {
+        // someone with access to the directory replaces the temporary file
+        // by a link before it is opened
+        $victim = $this->tmp . '-victim';
+        file_put_contents($victim, 'content');
+        $engine = new HookedEngine($this->store, $this->tmp, 'RCMTEMPedit_subject', fn ($m) => $this->log[] = $m);
+        $engine->after_temp_file = function (string $path) use ($link, $victim) {
+            unlink($path);
+            $link($victim, $path);
+        };
+
+        try {
+            $result = $engine->run('INBOX', 5, 'New subject');
+
+            $this->assertSame('content', file_get_contents($victim));
+            $this->assertSame('errortempfile', $result['code']);
+            $this->assertSame([], $this->store->writes());
+        } finally {
+            unlink($victim);
+        }
+    }
+
+    public function testMessageIsNotWrittenIntoAFifo(): void
+    {
+        if (!function_exists('posix_mkfifo')) {
+            $this->markTestSkipped('needs the posix extension');
+        }
+
+        // the same with a FIFO: whoever holds its other end would read the message
+        $reader = null;
+        $engine = new HookedEngine($this->store, $this->tmp, 'RCMTEMPedit_subject', fn ($m) => $this->log[] = $m);
+        $engine->after_temp_file = function (string $path) use (&$reader) {
+            unlink($path);
+            posix_mkfifo($path, 0600);
+            $reader = fopen($path, 'r+');
+            stream_set_blocking($reader, false);
+        };
+
+        try {
+            $result = $engine->run('INBOX', 5, 'New subject');
+
+            $this->assertSame('', (string) fread($reader, 8192));
+            $this->assertSame('errortempfile', $result['code']);
+            $this->assertSame([], $this->store->writes());
+        } finally {
+            array_map('unlink', $this->temp_files());  // the plugin removes regular files only
+        }
+    }
+
+    /** @dataProvider kindsOfLinks */
+    #[\PHPUnit\Framework\Attributes\DataProvider('kindsOfLinks')]
+    public function testComparisonDoesNotEmptyAFileThroughALink(string $link): void
+    {
+        // The temporary file is used again for the body of the copy and
+        // emptied before. By then a link lies under its name.
+        $victim = $this->tmp . '-victim';
+        file_put_contents($victim, 'content');
+        $this->store->after_append = function () use ($link, $victim) {
+            foreach ($this->temp_files() as $path) {
+                unlink($path);
+                $link($victim, $path);
+            }
+        };
+
+        try {
+            $result = $this->run_edit();
+
+            $this->assertSame('content', file_get_contents($victim));
+            $this->assertSame('errorverify', $result['code']);
+            $this->assertUntouched();
+        } finally {
+            unlink($victim);
+        }
+    }
+
+    public function testLockFileWithASecondNameIsNotUsed(): void
+    {
+        // a hard link is a regular file to lstat(), unlike the links of test
+        // case 45; the lock would set the time of the other file
+        $victim = $this->tmp . '-victim';
+        file_put_contents($victim, 'content');
+        touch($victim, time() - 3 * 86400);
+        link($victim, $this->lock_path(5));
+
+        try {
+            $result = $this->run_edit();
+            clearstatcache();
+
+            $this->assertSame('errorbusy', $result['code']);
+            $this->assertSame([], $this->store->calls);
+            $this->assertLessThan(time() - 86400, filemtime($victim), 'the time of the file is unchanged');
+        } finally {
+            @unlink($this->lock_path(5));
+            unlink($victim);
+        }
+    }
+
+    public function testLockOnARemovedFileIsNoLock(): void
+    {
+        // This request has opened the lock file while another one held it.
+        // Before it gets the lock, the other one is done and removes the
+        // file, and a third one creates and locks it anew.
+        $other = fopen($this->lock_path(5), 'x');
+        $this->assertTrue(flock($other, LOCK_EX | LOCK_NB));
+        $third = null;
+        $file = $this->tmp . '/RCMTEMPedit_subject.' . sha1('') . '.AbCdEf';
+        $engine = new HookedEngine($this->store, $this->tmp, 'RCMTEMPedit_subject', fn ($m) => $this->log[] = $m);
+        $engine->before_lock = function () use ($other, &$third, $file) {
+            unlink($this->lock_path(5));
+            fclose($other);
+            $third = fopen($this->lock_path(5), 'x');
+            $this->assertTrue(flock($third, LOCK_EX | LOCK_NB));
+            file_put_contents($file, 'its message');
+        };
+
+        $result = $engine->run('INBOX', 5, 'New subject');
+
+        $this->assertSame('errorbusy', $result['code']);
+        $this->assertSame([], $this->store->calls, 'two edits of the account would run at once');
+        $this->assertFileExists($this->lock_path(5), 'the lock file of the third request stays');
+        $this->assertFileExists($file, 'and so does its message (test case 68)');
+
+        fclose($third);
+        unlink($this->lock_path(5));
+        unlink($file);
+    }
+
+    public function testEndOfARequestLeavesTheLockOfTheNextAlone(): void
+    {
+        // The edit is done, its request is not. Meanwhile the next request
+        // of this account has created its own lock file.
+        $out = $this->edit_in_child('', 'touch($tmp . "/RCMTEMPedit_subject." . sha1("") . ".lock"); echo $result["status"];');
+
+        $this->assertSame('ok', $out);
+        $this->assertFileExists($this->lock_path(5));
+
+        unlink($this->lock_path(5));
+    }
+
+    public function testOldLockFileIsFreshWhileItIsHeld(): void
+    {
+        // Roundcube clears its temporary directory of old files. A lock file
+        // left behind days ago must not go while it is in use again.
+        touch($this->lock_path(5), time() - 3 * 86400);
+        $time = null;
+        $this->store->after_append = function () use (&$time) {
+            clearstatcache();
+            $time = filemtime($this->lock_path(5));
+        };
+
+        $this->assertSame('ok', $this->run_edit()['status']);
+        $this->assertGreaterThan(time() - 3600, $time);
+    }
+
+    public static function otherMessages(): array
+    {
+        return [
+            'other size' => [self::HEADER . self::BODY . 'x', self::DATE],
+            'other date' => [self::HEADER . self::BODY, '06-Mar-2019 14:22:01 +0100'],
+        ];
+    }
+
+    /** @dataProvider otherMessages */
+    #[\PHPUnit\Framework\Attributes\DataProvider('otherMessages')]
+    public function testAnotherMessageUnderTheSameUidIsNotDeleted(string $raw, string $date): void
+    {
+        // At the last look a message of another size or date lies under the
+        // UID of the original: it is not the one that was edited.
+        $this->store->after_append = function (FakeStore $store) use ($raw, $date) {
+            $store->messages[5] = ['raw' => $raw, 'internaldate' => $date] + $store->messages[5];
+        };
+
+        $result = $this->run_edit();
+
+        $this->assertSame('errorchanged', $result['code']);
+        $this->assertNotContains(['delete', 5], $this->store->calls);
+        $this->assertSame([1, 5, 9], array_keys($this->store->messages));
+        $this->assertSame($raw, $this->store->messages[5]['raw']);
+    }
+
+    public function testDatesThatCannotBeReadAreNotTheSame(): void
+    {
+        // the server names a date PHP cannot read, and another one for the copy
+        $this->assertSame([false, false], array_map('strtotime', ['no date', 'another one']));
+        $this->store->messages[5]['internaldate'] = 'no date';
+        $this->store->after_append = function (FakeStore $store) {
+            $store->messages[10]['internaldate'] = 'another one';
+        };
+
+        $result = $this->run_edit();
+
+        $this->assertSame('error', $result['status']);
+        $this->assertNotContains(['delete', 5], $this->store->calls);
+        $this->assertUntouched();
+        $this->assertStringContainsString('INTERNALDATE another one instead of no date', implode("\n", $this->log));
     }
 }
 
@@ -1202,6 +1830,7 @@ final class FakeStore implements edit_subject_store
     public bool $plain_expunge = false;
     public array $ghosts = [];      // UIDs exists() reports although they are gone
     public array $header_limits = [];
+    public array $header_sizes = [];            // $size of every fetch_header()
     public ?string $defect = null;
     public array $refuse_delete = [];
     public array $noop_expunge = [];
@@ -1213,6 +1842,10 @@ final class FakeStore implements edit_subject_store
     public bool $unflag_without_effect = false; // STORE -FLAGS answers OK and changes nothing
     public array $invisible = [];               // UIDs this connection does not see (yet)
     public array $header_unreadable = [];       // UIDs whose header block does not arrive
+    public array $header_cut = [];              // UID => bytes of its header block that arrive, then nothing more
+    public array $body_refused = [];            // UIDs the server does not read when their body is asked for
+    public bool $closed = false;                // the connection was given up, nothing is answered any more
+    public array $sizes = [];                   // UID => RFC822.SIZE the server names, if not the real size
     public array $decoded = [];                 // [length of the raw value, charset] of every decode_header()
     public array $extra_body = [];              // UID => bytes the server sends beyond the body it announced
     public array $body_limits = [];             // $max_bytes of every fetch_body()
@@ -1237,7 +1870,7 @@ final class FakeStore implements edit_subject_store
 
     private function visible(int $uid): bool
     {
-        return isset($this->messages[$uid]) && !in_array($uid, $this->invisible, true);
+        return !$this->closed && isset($this->messages[$uid]) && !in_array($uid, $this->invisible, true);
     }
 
     public function add(int $uid, string $raw, array $flags, string $date): int
@@ -1255,6 +1888,10 @@ final class FakeStore implements edit_subject_store
 
     private function split(string $raw): array
     {
+        if (strncmp($raw, "\r\n", 2) === 0) {
+            return ["\r\n", substr($raw, 2)];   // the message starts with the empty line
+        }
+
         $pos = strpos($raw, "\r\n\r\n");
 
         return $pos === false ? [$raw, ''] : [substr($raw, 0, $pos + 4), substr($raw, $pos + 4)];
@@ -1285,7 +1922,7 @@ final class FakeStore implements edit_subject_store
         $this->calls[] = ['message_info', $uid];
         $m = $this->visible($uid) ? $this->messages[$uid] : null;
 
-        return $m ? ['flags' => $m['flags'], 'internaldate' => $m['internaldate'], 'size' => strlen($m['raw'])] : null;
+        return $m ? ['flags' => $m['flags'], 'internaldate' => $m['internaldate'], 'size' => $this->sizes[$uid] ?? strlen($m['raw'])] : null;
     }
 
     public function read_only($folder)
@@ -1293,18 +1930,31 @@ final class FakeStore implements edit_subject_store
         return $this->read_only;
     }
 
-    public function fetch_header($folder, $uid, $max_bytes = 0)
+    public function fetch_header($folder, $uid, $max_bytes = 0, $size = 0)
     {
         $this->calls[] = ['fetch_header', $uid];
         $this->header_limits[] = $max_bytes;
+        $this->header_sizes[] = $size;
 
         if (!$this->visible($uid) || in_array($uid, $this->header_unreadable, true)) {
             return false;
         }
 
         $header = $this->split($this->messages[$uid]['raw'])[0];
+        $header = substr($header, 0, $this->header_cut[$uid] ?? strlen($header));
+        $header = $max_bytes ? substr($header, 0, $max_bytes) : $header;
 
-        return $max_bytes ? substr($header, 0, $max_bytes) : $header;
+        // like edit_subject_storage: a block without the empty line at its
+        // end is complete only at the limit or as the whole message
+        if (strlen($header) !== $max_bytes && strlen($header) !== $size
+            && !preg_match('/(^|\n)\r?\n$/D', substr($header, -3))
+        ) {
+            $this->closed = true;
+
+            return false;
+        }
+
+        return $header;
     }
 
     public function fetch_body($folder, $uid, $fp, $max_bytes = 0)
@@ -1312,17 +1962,24 @@ final class FakeStore implements edit_subject_store
         $this->hook(__FUNCTION__, func_get_args());
         $this->calls[] = ['fetch_body', $uid];
         $this->body_limits[] = $max_bytes;
+
+        if (!$this->visible($uid) || in_array($uid, $this->body_refused, true)) {
+            return false;
+        }
+
         $body = $this->split($this->messages[$uid]['raw'])[1] . ($this->extra_body[$uid] ?? '');
 
         if ($this->short_body || in_array($uid, $this->short_body_uids, true)) {
             $body = substr($body, 0, -1);
         }
 
-        // like edit_subject_storage: nothing beyond $max_bytes reaches the file
+        // like edit_subject_storage: nothing beyond $max_bytes reaches the
+        // file, and a body that stops early ends the connection
         fwrite($fp, $max_bytes ? substr($body, 0, $max_bytes) : $body);
         $this->body_file_sizes[] = fstat($fp)['size'];
+        $this->closed = strlen($body) < $max_bytes - 1;
 
-        return false; // like Roundcube 1.6 after a successful write
+        return true;
     }
 
     public function append($folder, $path, $flags, $internaldate)
@@ -1335,7 +1992,7 @@ final class FakeStore implements edit_subject_store
             'perms' => sprintf('%04o', fileperms($path) & 0777),
         ];
 
-        if ($this->append_result === false) {
+        if ($this->closed || $this->append_result === false) {
             return false;
         }
 
@@ -1388,8 +2045,13 @@ final class FakeStore implements edit_subject_store
         $this->hook(__FUNCTION__, func_get_args());
         $this->calls[] = ['delete', $uid];
 
-        if (in_array($uid, $this->refuse_delete, true) || !isset($this->messages[$uid])) {
+        if ($this->closed || in_array($uid, $this->refuse_delete, true)) {
             return false;
+        }
+
+        // a server answers OK as well if the message is gone
+        if (!isset($this->messages[$uid])) {
+            return !$this->delete_reports_false;
         }
 
         if (!in_array('\\Deleted', $this->messages[$uid]['flags'], true)) {
@@ -1412,7 +2074,7 @@ final class FakeStore implements edit_subject_store
         $this->hook(__FUNCTION__, func_get_args());
         $this->calls[] = ['unflag_deleted', $uid];
 
-        if ($this->unflag_fails) {
+        if ($this->closed || $this->unflag_fails) {
             return false;
         }
 
@@ -1429,7 +2091,7 @@ final class FakeStore implements edit_subject_store
         $this->hook(__FUNCTION__, func_get_args());
         $this->calls[] = ['exists', $uid];
 
-        if ($this->exists_unknown_after_delete) {
+        if ($this->closed || $this->exists_unknown_after_delete) {
             return null;
         }
 
@@ -1452,6 +2114,33 @@ final class FakeStore implements edit_subject_store
     public function last_error()
     {
         return 'APPEND: Quota exceeded (mailbox for user is full)';
+    }
+}
+
+/** Calls back right before the lock is taken and right after the temporary file was created. */
+final class HookedEngine extends edit_subject_engine
+{
+    public ?Closure $before_lock = null;
+    public ?Closure $after_temp_file = null;
+
+    protected function acquire_lock($fp, &$would_block)
+    {
+        if ($this->before_lock) {
+            ($this->before_lock)();
+        }
+
+        return parent::acquire_lock($fp, $would_block);
+    }
+
+    protected function create_temp_file()
+    {
+        $path = parent::create_temp_file();
+
+        if ($this->after_temp_file) {
+            ($this->after_temp_file)($path);
+        }
+
+        return $path;
     }
 }
 

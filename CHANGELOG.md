@@ -6,8 +6,65 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unveröffentlicht]
 
+Korrekturen aus dem vierten Sicherheitsaudit vom 25.12.2026, dazu Lasttests und
+neuere Versionen in der Testumgebung.
+
+### Sicherheit
+
+- Der Dialog bleibt offen, bis gespeichert ist. Bisher schloss er sich sofort.
+  Wer neu suchte oder den Ordner wechselte, während eine große Mail noch
+  gespeichert wurde, konnte danach mit „Alle auswählen“ und Löschen auch Mails
+  treffen, die nicht zu sehen waren: Roundcube schreibt am Ende der Anfrage die
+  Sitzung zurück und damit die Trefferliste der alten Suche. Der Schutz, den
+  der Eintrag zu 1.0.3 nennt (späte Antworten sind auch an die Suche gebunden),
+  griff bei einer neuen Suche nur, solange die Anmeldung noch nie gesucht
+  hatte, und galt nie für die Sitzung auf dem Server. Ein zweites Fenster
+  schützt auch der offene Dialog nicht, und wer ihn mit Esc oder „Abbrechen“
+  schließt, solange gespeichert wird, hat den Schutz ebenfalls nicht; das steht
+  im README unter „Bedienung“ und „Nebenwirkungen“.
+- Öffnet der Nutzer nach dem Speichern eine andere Mail, während die Liste neu
+  lädt (Thread-Ansicht; beim Bearbeiten in einem zweiten Fenster, wenn in der
+  Liste die bearbeitete Mail ausgewählt war), bleibt diese ausgewählt. Bisher
+  sprang die Auswahl auf die bearbeitete Mail zurück, und „Entf“ löschte die.
+- Wer in der Thread-Ansicht die oberste Mail eines aufgeklappten Threads öffnet
+  und bearbeitet, hat danach wieder nur diese Mail ausgewählt. Bisher war der
+  Thread nach dem Neuladen zugeklappt; Löschen, Verschieben und Markieren trafen
+  dann alle seine Mails, im Papierkorb endgültig und ohne Rückfrage.
+- Wer in ein anderes Feld geht, etwa in die Suche, bevor der Dialog geladen
+  ist, bekommt ihn nicht mehr. Bisher landete der getippte Text im Dialog, und
+  Enter speicherte ihn als Betreff.
+- Zeigt der Server eine Mail noch und meldet in derselben Antwort, dass sie
+  entfernt wurde, gilt sie als entfernt. Bisher überging das Plugin die Meldung:
+  Hatte ein anderes Programm das Original gerade verschoben, lagen danach zwei
+  Fassungen vor; hatte es die neue Fassung gerade entfernt, löschte das Plugin
+  trotzdem das Original, und die Mail war weg. Gemessen mit Dovecot 2.4.5 und
+  Roundcube 1.7.7: Verschob ein anderes Programm eine Mail von 10 MiB zu einem
+  zufälligen Zeitpunkt der Bearbeitung, blieben in 39 von 200 Durchgängen zwei
+  Fassungen, jetzt in 13 von 200. Den Rest erklärt die Dauer des Verschiebens
+  selbst, siehe README. Entfernt das andere Programm die neue Fassung genau
+  dann, wenn das Plugin das Original löscht, ist die Mail weiterhin weg; das
+  Plugin meldet es.
+- Nennt der Server eine zu kleine Größe, fehlte der neuen Fassung das Ende, und
+  das Plugin meldete Erfolg. Bei Dovecot steht die Größe im Dateinamen des
+  Maildir und kann nach einer fehlerhaften Migration falsch sein. Das Plugin
+  lässt den Server die Mail jetzt vorher ganz lesen und bricht ab, wenn der
+  Körper nicht zur Größe passt.
+- Hört das Lesen mitten in Kopf oder Körper einer Mail auf, schließt das Plugin
+  die Verbindung. Bisher konnte der Rest der Mail als Antwort auf den nächsten
+  Befehl gelten. Dazu kommt es, wenn der Server länger schweigt, als Roundcube
+  wartet (Roundcube 1.6 und 1.7), oder wenn das Temp-Verzeichnis voll ist.
+- Bricht PHP eine Bearbeitung am Speicher- oder Zeitlimit ab, löscht die nächste
+  Bearbeitung im selben Konto, was im Temp-Verzeichnis liegen blieb. Die
+  Einträge zu 1.0.2 und 1.0.3 sagen dazu mehr zu, als diese Versionen halten:
+  Unter Roundcube 1.6 und 1.7 konnten Temp-Datei und Sperrdatei nach einem
+  solchen Abbruch liegen bleiben, und über wiederholte Abbrüche ließ sich das
+  Temp-Verzeichnis weiter füllen. Temp-Dateien von 1.0.4 und älter löscht
+  weiterhin erst Roundcube nach `temp_dir_ttl`; ihr Name nennt das Konto nicht.
+
 ### Hinzugefügt
 
+- Testfälle 61 bis 72 zu diesen Korrekturen und zu 20 Prüfungen des Plugins,
+  deren Fehlen bis dahin kein Test bemerkt hätte.
 - Lasttests mit 100 gleichzeitigen Nutzern (`make test-load`, Testfälle 54
   bis 60): Speichern im selben Augenblick, Dauerbetrieb, mehrere Tabs je
   Konto, ein geteilter Ordner, dieselbe Mail für alle, gescheiterte
@@ -42,9 +99,32 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 - README: Warnung vor Citadel. Der Server meldet UIDPLUS, `UID EXPUNGE`
   entfernt dort aber alle als gelöscht markierten Mails des Ordners. Gelesen
   im Quelltext von Citadel, nicht gemessen.
+- Bleiben beide Fassungen oder lässt sich am Ende nicht prüfen, ob das Original
+  weg ist, sagt die Meldung jetzt dazu, dass eine Fassung zum Löschen markiert
+  sein kann und verschwindet, sobald der Ordner gepackt wird. Wer die andere
+  löschte, verlor bisher beide.
+- README: NUL-Bytes in einer Mail werden durch die Bearbeitung zu 0x80, weil
+  Dovecot sie so ausliefert. „Bytegenau“ galt für sie nicht. Dazu neue
+  Abschnitte über ein zweites Fenster während des Speicherns und über einen
+  Abbruch durch PHP.
 
 ### Behoben
 
+- Enthielt der alte Betreff einen kodierten Zeilenumbruch, ersetzte Enter die
+  Mail auch ohne Änderung und zog die Wörter zusammen: Aus „Rechnung=0A2026“
+  wurde „Rechnung2026“. Der Dialog zeigt an der Stelle jetzt ein Leerzeichen
+  und vergleicht mit dem, was im Feld stand.
+- Nach dem Speichern in einer Suche über mehrere Ordner war die Mail in der
+  Thread-Ansicht nicht mehr ausgewählt.
+- War die Mail nur angehakt und nicht geöffnet, öffnete das Plugin sie nach dem
+  Speichern. Eine ungelesene Mail galt danach als gelesen, und bei Mails mit
+  Bitte um Lesebestätigung fragte Roundcube danach.
+- Auf Handybreite verdeckten Roundcubes Meldungen die Knöpfe des Dialogs.
+- `config.inc.php.dist` setzt keine Option mehr. Composer legt bei der
+  Installation eine Kopie davon an, und die überstimmte mit den Standardwerten
+  die Hauptkonfiguration. Eine Kopie aus 1.0.3 oder 1.0.4 bleibt wirksam, bis
+  sie ersetzt oder gelöscht wird; was dabei zu beachten ist, steht im README
+  unter „Konfiguration“.
 - Testumgebung: Die Volltextsuche des Dovecot-Images war entgegen
   `tests/docker/dovecot/common.conf` eingeschaltet, weil die Datei vor der
   `fts.conf` des Images geladen wurde. Sie ist jetzt aus; `run-tests.sh`
@@ -54,6 +134,10 @@ die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
   Namensraum zusammen, beschädigte Dovecot 2.4.5 seinen Ordnerindex, und
   Lastfall 60 scheiterte schon in der Vorbereitung. Der Healthcheck öffnet
   jetzt nur die INBOX.
+- Testumgebung: In einem neuen Postfach meldete Dovecot 2.4.5 beim ersten
+  Öffnen selten kurz 0 Mails, wenn zwei Verbindungen zugleich darauf
+  zugriffen. Roundcube zeigte dann eine leere Liste, und der Browsertest
+  scheiterte. Die Tests öffnen den Ordner jetzt selbst, bevor Roundcube es tut.
 
 ## [1.0.4] – 2026-11-29
 

@@ -25,7 +25,7 @@ Dateien des Plugins in das Release-ZIP.
 | `lib/edit_subject_engine.php` | Ablauf auf dem Server |
 | `lib/edit_subject_storage.php` | Anbindung an `rcube_imap` |
 | `localization/` | Texte auf Deutsch und Englisch |
-| `skins/elastic/` | Symbol im Mehr-Menü |
+| `skins/elastic/` | Symbol im Mehr-Menü, Platz der Meldungen auf Handybreite |
 | `tests/` | Unit-, Integrations- und Browsertests mit Docker-Umgebung |
 | `docs/` | Showcase und Screenshots |
 
@@ -53,7 +53,7 @@ Runner mit Chromium. Das dauert je nach Leitung einige Minuten.
 
 | Stufe | Werkzeug | Inhalt |
 |---|---|---|
-| Syntax und Unit-Tests | PHPUnit unter PHP 8.4, 8.1 und 7.4 | Header-Funktion, Ablauf gegen simulierten Speicher, Auswertung der FETCH-Antworten |
+| Syntax und Unit-Tests | PHPUnit unter PHP 8.4, 8.1 und 7.4 | Header-Funktion, Ablauf gegen simulierten Speicher, Auswertung der FETCH-Antworten, Vorlage der Konfiguration |
 | Integration | pytest, requests, imaplib | Ablauf über Roundcubes HTTP-Schnittstelle gegen Dovecot 2.4.5 |
 | Browser | Playwright, Chromium | Menü, Dialog, Liste, Mailansicht, eigenes Fenster, Suche, Threads |
 | Last | pytest, requests, imaplib, je Nutzer ein Thread | 100 Konten gleichzeitig über Roundcubes HTTP-Schnittstelle; eigener Lauf, siehe „Lasttests“ |
@@ -62,9 +62,11 @@ Die Testumgebung besteht aus drei Dovecot-Instanzen: dem Hauptserver mit
 ACL-Ordnern, einem Server ohne UIDPLUS und einem mit 256 KiB Quota. Dazu kommt
 Roundcube mit einem Testkit-Plugin, das Speicherfehler simuliert. Den Zustand
 auf dem Server prüfen die Tests nie über Roundcube, sondern über eine eigene
-IMAP-Verbindung. Die Volltextsuche, die das Dovecot-Image mitbringt, ist in
-allen drei Instanzen abgeschaltet; `run-tests.sh` prüft das nach dem Start
-(siehe „Volltextsuche und geteilte Ordner“).
+IMAP-Verbindung. Das Mailverzeichnis des Hauptservers sieht auch der Runner:
+Fall 66 benennt dort die Datei einer Mail um oder kürzt sie. Die Volltextsuche,
+die das Dovecot-Image mitbringt, ist in allen drei Instanzen abgeschaltet;
+`run-tests.sh` prüft das nach dem Start (siehe „Volltextsuche und geteilte
+Ordner“).
 
 Derselbe Roundcube-Container ist unter mehreren Hostnamen erreichbar, jeder
 wählt ein Szenario (`tests/docker/roundcube/config/edit_subject_tests.php`):
@@ -73,7 +75,14 @@ ACL-Fähigkeit, `rc-nouidplus` und `rc-quota` die beiden anderen Server,
 `rc-keep` mit `edit_subject_keep_original`, `rc-small` mit der Grenze `'1K'`,
 `rc-badsize` mit einer Grenze, die keine Größe ist (`'1.5M'`), `rc-forcecaps` mit
 `imap_force_caps`, `rc-nolit` ohne LITERAL+ (Roundcube wartet beim APPEND auf
-das `+` des Servers). Das Testkit tut nichts, solange die Umgebungsvariable
+das `+` des Servers), `rc-secureurls` mit `use_secure_urls`. `rc-pluginfile`
+bekommt seine Größengrenze aus der Datei des Plugins
+(`tests/docker/roundcube/plugin-config.inc.php`). Diese Datei liest Roundcube
+nur, wenn im Plugin-Verzeichnis keine `config.inc.php` liegt; eine eigene im
+Arbeitsbaum lässt Fall 69 und die Prüfung der Szenarien in
+`test_00_environment.py` scheitern, setzt sie Optionen, auch weitere Fälle.
+
+Das Testkit tut nichts, solange die Umgebungsvariable
 `EDIT_SUBJECT_TESTKIT=1` fehlt: Das Plugin registriert dann nichts, und der
 Speichertreiber `estest` liest keine Steuerdatei und verhält sich wie
 `rcube_imap`. Die Container hängen an einem internen Netz; sie erreichen nur
@@ -92,12 +101,15 @@ dem Sicherheitsaudit vom 22.11.2026: Jeder davon scheiterte gegen Version
 Jeder davon scheiterte gegen Version 1.0.1. Die Fälle 49 bis 52 gehören zu den
 Änderungen nach 1.0.2 und zum dritten Audit vom 23.11.2026; ihre Tests
 scheiterten gegen den Arbeitsstand vor dessen Korrekturen. Die zugehörigen
-Unit-Tests stehen
-in `tests/unit/StorageTest.php` und am Ende von `EngineTest.php` und
-`HeaderTest.php`. Fall 53 stammt aus der Prüfung mit Roundcube 1.4.15 vom
+Unit-Tests stehen in `StorageTest.php`, `EngineTest.php` und `HeaderTest.php`
+unter `tests/unit/`. Fall 53 stammt aus der Prüfung mit Roundcube 1.4.15 vom
 29.11.2026; er hält ein Verhalten fest, an dem das Plugin nichts ändern
 musste. Die Fälle 54 bis 60 sind die Lasttests; sie laufen nicht mit
-`make test-all`, sondern mit `make test-load`.
+`make test-all`, sondern mit `make test-load`. Die Fälle 61 bis 72 stammen aus
+dem vierten Audit vom 25.12.2026. 61 bis 69 gehören zu dessen Korrekturen: Zu
+jedem scheitert mindestens ein Test, wenn man die Korrektur zurücknimmt. 70 bis
+72 gehören zu Prüfungen, die das Plugin schon hatte, deren Fehlen aber kein
+Test bemerkt hätte.
 
 | Nr. | Stufe | Geprüft wird |
 |---|---|---|
@@ -125,7 +137,7 @@ musste. Die Fälle 54 bis 60 sind die Lasttests; sie laufen nicht mit
 | 22 | Browser | Menüeintrag sichtbar und nur bei genau einer ausgewählten Mail aktiv |
 | 23 | Browser | Aus der Liste: Dialog vorbelegt, neuer Betreff in Liste und Vorschau, die Mail bleibt ausgewählt |
 | 24 | Browser | Aus der geöffneten Mail und im eigenen Fenster: die Ansicht zeigt die neue Fassung |
-| 25 | Browser | Aktive Suche, ordnerübergreifende Suche und Thread-Ansicht |
+| 25 | Browser | Aktive Suche, ordnerübergreifende Suche und Thread-Ansicht, auch die beiden letzten zusammen |
 | 26 | Browser | Beschriftungen auf Deutsch und Englisch |
 | 27 | Browser | Keine Fehler in der Browser-Konsole, kein 404 für Dateien des Plugins, keine neuen Einträge im Fehlerlog |
 | 28 | Integration | `imap_force_caps`: Nachbarn mit `\Deleted` bleiben auch bei der zweiten Bearbeitung einer Sitzung; eine Mail, die selbst `\Deleted` trägt, wird ersetzt und geht nicht verloren |
@@ -161,6 +173,18 @@ musste. Die Fälle 54 bis 60 sind die Lasttests; sie laufen nicht mit
 | 58 | Last | Alle Nutzer in einem geteilten Ordner, jeder an eigenen Mails, erst im selben Augenblick, dann gleichzeitig mitten im Ablauf: alle erfolgreich, jedes Löschen trifft genau eine UID |
 | 59 | Last | Alle Nutzer speichern dieselbe Mail im selben Augenblick: nie verloren; es bleibt eine Fassung oder es bleiben zwei, und was die Nutzer gemeldet bekommen, liegt im Ordner; eine Fassung ohne zusätzliches `\Deleted` bleibt |
 | 60 | Last | Im geteilten Ordner kommt bei jedem vierten Nutzer die Kopie beschädigt an (Testkit), und alle stehen gleichzeitig mitten im Ablauf: Diese Bearbeitungen werden abgelehnt, nehmen ihre Kopie zurück und lassen ihre Mail unverändert, die übrigen gelingen; jedes Löschen und jeder Rückbau trifft genau eine UID |
+| 61 | Browser | Der Dialog bleibt nach „Speichern“ gesperrt offen, bis die Antwort da ist: Kein Klick erreicht Liste, Ordner oder Suche, mehrfaches Enter sendet eine einzige Anfrage; Esc und „Abbrechen“ schließen ihn trotzdem, auch auf Handybreite; nach einem Fehler, oder wenn ein anderes Plugin die Anfrage anhält oder bei der Antwort selbst scheitert, schließt er sich von selbst, und zwar nur zur eigenen Antwort; der Fokus geht auf die neue Zeile über; „Alle“ und Löschen nach einer neuen Suche trifft nur deren Treffer |
+| 62 | Browser | Auswahl nach dem Speichern: Öffnet der Nutzer eine andere Mail, während die Liste neu lädt (Threads; zweites Fenster, wenn dort die bearbeitete ausgewählt war) oder nach dem Schließen des Dialogs schon vor der Antwort (Threads), bleibt diese ausgewählt, und Löschen trifft sie statt der bearbeiteten; ist in der Thread-Ansicht nichts ausgewählt, wird es die bearbeitete (nicht hinter einem zweiten Fenster); ein Klick auf deren alte Zeile meint die neue Fassung; bei der obersten Mail eines aufgeklappten Threads trifft Löschen nur sie; eine geöffnete Mail ist danach in der neuen Fassung offen, auch wenn Roundcube die Liste wegen neuer Mails oder beim Packen des Ordners neu gezeichnet hat; eine nur angehakte, auch über das Menü „Auswahl“, wird nicht geöffnet und bleibt ungelesen, auch wenn ein anderes Programm die zweite angehakte gelöscht hat; nicht geöffnet wird sie auch, wenn sie offen war, bevor der Nutzer Häkchen geändert hat; in der flachen Liste bleibt sie samt den anderen Häkchen angehakt; in der Thread-Ansicht klappt die Liste den Thread der Mail auf und rollt zu ihr, ob geöffnet oder nur angehakt; die Liste hinter einem zweiten Fenster öffnet die bearbeitete Mail nicht, wenn dort eine andere oder keine ausgewählt war; das Kontextmenü eines fremden Plugins (`contextmenu`, nachgestellt) gilt nicht als Auswahl, auch wenn es vor der Antwort oder während des Neuladens aufgeht; zeigt die Liste keine Vorschau (Skins Larry und Classic von Roundcube 1.4, nachgestellt), bleibt die bearbeitete Mail in der Thread-Ansicht ausgewählt, auch wenn sie nur angehakt war |
+| 63 | Unit, Integration | Der Server liefert eine Mail noch einmal und nennt ihr Entfernen in derselben Antwort: Ist die Kopie weg, bleibt das Original; ist das Original weg, wird die Kopie zurückgenommen; nennt jede Antwort das Entfernen anderer Mails, gelingt die Bearbeitung trotzdem |
+| 64 | Browser | Kodierter Zeilenumbruch im alten Betreff: Das Feld zeigt ein Leerzeichen; Enter ohne Änderung sendet nichts, mit Änderung wird gespeichert, was im Feld steht. Leerzeichen am Rand sind zu sehen und lassen sich entfernen |
+| 65 | Browser | Antwort auf die Ladeanfrage kommt, während der Nutzer schon in einem anderen Feld tippt: kein Dialog, der Text bleibt dort; ebenso in einer Auswahlliste, einem mehrzeiligen und einem frei bearbeitbaren Feld; war er schon vorher in diesem Feld oder ist er in die Mailliste, auf ein Kästchen oder in gar kein Feld gewechselt, öffnet sich der Dialog |
+| 66 | Unit, Integration | Der Server nennt eine zu kleine Größe oder verweigert die Abfrage, die das aufdeckt: Abbruch statt gekürzter Kopie. Fehlt der Datei auf dem Server der Körper, endet die Anfrage mit einer Meldung statt in einer Endlosschleife. Mails mit leerem oder sehr kurzem Körper, ohne Leerzeile oder ohne Kopf bleiben bearbeitbar |
+| 67 | Unit, Integration | Kopf oder Körper kommt nicht vollständig an, auch weil das Temp-Verzeichnis voll ist: Die Verbindung wird nicht weiter benutzt (nur Unit), das Original bleibt, keine Erfolgsmeldung. Hat ein anderes Programm die Kopie gerade entfernt, ist das keine Unterbrechung: Das Plugin stellt es fest, und das Original bleibt |
+| 68 | Unit, Integration | PHP bricht mitten im Speichern ab (Speichergrenze): Das Original bleibt; was an Dateien liegen bleibt, räumt die nächste Bearbeitung desselben Kontos weg, Dateien anderer Konten nicht |
+| 69 | Unit, Integration | Die Vorlage der Konfiguration setzt nichts; eine Option aus der Datei des Plugins geht der Hauptkonfiguration vor |
+| 70 | Unit | Vergleich des Körpers ohne Temp-Datei; kein Abruf des Körpers ohne den Schreibfilter; Antwort mit einem Text ohne schließendes Anführungszeichen; Rechte, die sich nicht lesen lassen; Größe kleiner als der Kopf; vom Server abgelehntes Löschen; Link am Namen der Temp-Datei; entfernte, alte und fremde Sperrdatei; unlesbares Eingangsdatum; andere Mail unter der UID des Originals; Kopfzeilen bis 998 Byte; kein zweites `X-Original-Subject` |
+| 71 | Integration | `use_secure_urls`: Das Token in der Adresse ersetzt das Request-Token nicht, ein falsches oder fehlendes wird abgelehnt; Felder statt Texte in der Anfrage (`_uid[]`) ergeben eine saubere Meldung |
+| 72 | Browser | Bleiben beide Fassungen, zeigt die Liste beide; die vorgemerkte Auswahl gilt nur in ihrem Ordner und ihrer Ansicht; Ordnernamen mit Sonderzeichen öffnen keinen Dialog für die Mail eines anderen Ordners |
 
 ### Lasttests
 
@@ -524,8 +548,8 @@ gesendeten Kopf (`response.request.headers["Cookie"]`).
 
 `docs/showcase.html` baut `edit_subject_header::sanitize()` und
 `edit_subject_header::subject_field()` in JavaScript nach und zeigt eine
-mitgeschnittene IMAP-Befehlsfolge. Wer `lib/edit_subject_header.php` oder den
-Ablauf in `lib/edit_subject_engine.php` ändert, zieht die Seite nach.
+mitgeschnittene IMAP-Befehlsfolge. Wer etwas in `lib/` oder das Verhalten des
+Dialogs in `edit_subject.js` ändert, zieht die Seite nach.
 
 ## Pull Requests
 

@@ -30,7 +30,8 @@ def test_running_versions_match_the_run(env):
 
 
 @pytest.mark.parametrize("host, expected", [
-    ("rc", {"storage": "imap", "imap_host": "dovecot:31143", "keep_original": "0", "disabled_caps": "", "force_caps": "0"}),
+    ("rc", {"storage": "imap", "imap_host": "dovecot:31143", "keep_original": "0", "disabled_caps": "", "force_caps": "0",
+            "secure_urls": "0", "max_message_size": ""}),
     ("rc-sim", {"storage": "estest", "imap_host": "dovecot:31143"}),
     ("rc-noacl", {"storage": "imap", "disabled_caps": "ACL"}),
     ("rc-nouidplus", {"imap_host": "dovecot-nouidplus:31143"}),
@@ -39,6 +40,9 @@ def test_running_versions_match_the_run(env):
     # imap_debug would hide what this scenario is for, see the configuration
     ("rc-forcecaps", {"force_caps": "1", "imap_debug": "0", "imap_host": "dovecot:31143"}),
     ("rc-nolit", {"storage": "imap", "disabled_caps": "LITERAL+", "imap_host": "dovecot:31143"}),
+    # the limit of the plugin's options file, the main configuration has 1M
+    ("rc-pluginfile", {"max_message_size": "1K", "imap_host": "dovecot:31143"}),
+    ("rc-secureurls", {"secure_urls": "1", "imap_host": "dovecot:31143"}),
 ])
 def test_web_host_selects_scenario(env, host, expected):
     info = parse_testkit(env.rc(host).testkit)

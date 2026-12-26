@@ -142,7 +142,7 @@ class edit_subject_engine
             return $this->result(self::STATUS_ERROR, self::ERR_MESSAGE_TOO_LARGE, $uid, null, $this->max_message_size);
         }
 
-        $header = $this->store->fetch_header($folder, $uid, self::MAX_HEADER_SIZE + 1);
+        $header = $this->store->fetch_header($folder, $uid, self::MAX_HEADER_SIZE + 1, (int) $info['size']);
 
         if (!is_string($header) || $header === '') {
             return $this->result(self::STATUS_ERROR, self::ERR_NOT_FOUND, $uid);
@@ -216,7 +216,7 @@ class edit_subject_engine
             return $this->result(self::STATUS_ERROR, self::ERR_MESSAGE_TOO_LARGE, $uid, $subject, $this->max_message_size);
         }
 
-        $header = $this->store->fetch_header($folder, $uid, self::MAX_HEADER_SIZE + 1);
+        $header = $this->store->fetch_header($folder, $uid, self::MAX_HEADER_SIZE + 1, (int) $info['size']);
 
         if (!is_string($header) || $header === '') {
             $this->log("could not read the header of UID {$uid} in {$folder}");
@@ -302,11 +302,14 @@ class edit_subject_engine
                 return $this->result(self::STATUS_ERROR, self::ERR_TEMP_FILE, $uid, $subject);
             }
 
-            // The return value is not reliable (Roundcube 1.6 returns false
-            // after writing a non-empty body), the file size is. One byte
-            // more than announced is enough to see a longer body; the server
-            // never gets to write more than that into the file.
-            $this->store->fetch_body($folder, $uid, $fp, $body_size + 1);
+            // One byte more than announced is enough to see a longer body;
+            // the server never gets to write more than that into the file.
+            if (!$this->store->fetch_body($folder, $uid, $fp, $body_size + 1)) {
+                $this->log("UID {$uid} in {$folder}: the server did not send the message");
+
+                return $this->result(self::STATUS_ERROR, self::ERR_FETCH, $uid, $subject);
+            }
+
             fflush($fp);
             fclose($fp);
             $fp = null;
@@ -364,6 +367,7 @@ class edit_subject_engine
             $copy = [
                 'uid' => $new_uid,
                 'header' => $new_header,
+                'size' => $expected_size,
                 'confirmed' => (bool) $this->store->append_confirmed(),
                 'seen' => false,
             ];
@@ -455,7 +459,8 @@ class edit_subject_engine
 
         if ($still_there === null) {
             // Unknown state: the original may be gone, so the copy must stay.
-            $this->log("could not check whether UID {$uid} in {$folder} was removed, copy UID {$new_uid} kept");
+            $this->log("could not check whether UID {$uid} in {$folder} was removed, copy UID {$new_uid} kept; "
+                . 'the original may still be there, flagged for deletion');
 
             return $this->result(self::STATUS_ERROR, self::ERR_UNCERTAIN, $uid, $subject);
         }
@@ -468,7 +473,8 @@ class edit_subject_engine
 
         if (!$this->has_flag($flags, '\\Deleted') && !$this->store->unflag_deleted($folder, $uid)) {
             // still flagged for deletion: it may vanish with the next expunge
-            $this->log("could not unflag the original UID {$uid} in {$folder}, copy UID {$new_uid} kept, both versions exist");
+            $this->log("could not unflag the original UID {$uid} in {$folder}, copy UID {$new_uid} kept, both versions exist, "
+                . 'the original may be flagged for deletion');
 
             return $this->result(self::STATUS_ERROR, self::ERR_BOTH_EXIST, $uid, $subject);
         }
@@ -532,10 +538,10 @@ class edit_subject_engine
      * both versions exist - or only the copy, if the original is gone.
      *
      * @param array $copy          What is known about the copy: uid, header
-     *                             (the header block as written), confirmed
-     *                             (the server named the UID for this very
-     *                             folder), seen (a message was found under
-     *                             the UID)
+     *                             (the header block as written), size (of the
+     *                             whole message as written), confirmed (the
+     *                             server named the UID for this very folder),
+     *                             seen (a message was found under the UID)
      * @param bool  $original_gone Another client has removed the original
      */
     protected function undo($folder, $uid, $copy, $flags, $code, $subject, $original_gone = false)
@@ -623,7 +629,7 @@ class edit_subject_engine
         }
 
         // one byte more than expected shows a longer header block as well
-        $stored_header = $this->store->fetch_header($folder, $uid, strlen($header) + 1);
+        $stored_header = $this->store->fetch_header($folder, $uid, strlen($header) + 1, $size);
 
         if ($stored_header !== $header) {
             return 'header block differs';
@@ -698,12 +704,11 @@ class edit_subject_engine
                 return null;
             }
 
-            // The return value is not reliable (Roundcube 1.6); byte count
-            // and hash below decide whether the complete body arrived. At
-            // most one byte more than expected is written, as above.
-            $this->store->fetch_body($folder, $uid, $fp, $expected_bytes + 1);
-
-            if (!fflush($fp) || fseek($fp, 0) !== 0) {
+            // Byte count and hash below decide whether the complete body
+            // arrived. At most one byte more than expected is written, as above.
+            if (!$this->store->fetch_body($folder, $uid, $fp, $expected_bytes + 1)
+                || !fflush($fp) || fseek($fp, 0) !== 0
+            ) {
                 return null;
             }
 
@@ -735,7 +740,7 @@ class edit_subject_engine
         // of the folder), or it carries the header block that was written.
         // A UID alone may belong to a message of someone else.
         if (!$copy['confirmed']) {
-            if ($this->store->fetch_header($folder, $uid, strlen($copy['header']) + 1) !== $copy['header']) {
+            if ($this->store->fetch_header($folder, $uid, strlen($copy['header']) + 1, $copy['size']) !== $copy['header']) {
                 $this->log("UID {$uid} in {$folder} is not known to be the copy, nothing was removed");
 
                 return $seen ? false : null;
@@ -874,9 +879,10 @@ class edit_subject_engine
     /**
      * Take the account lock, so that one host never runs two replacements for
      * the same account at once. Besides preventing competing copies this
-     * bounds the temporary-file budget to one message per account. Hosts that
-     * do not share the temporary directory and two accounts that see the same
-     * folder are not covered; the checks before step 9 narrow that window.
+     * bounds the temporary-file budget to one message per account; a message
+     * an aborted request has left behind is removed first. Hosts that do not
+     * share the temporary directory and two accounts that see the same folder
+     * are not covered; the checks before step 9 narrow that window.
      *
      * The name of the lock file can be guessed, and PHP follows a symbolic
      * link whenever it opens a file, even one it is told to create. So the
@@ -961,11 +967,29 @@ class edit_subject_engine
         // from clearing it away with its temporary files while it is in use
         @touch($path);
 
+        // After a fatal error (memory, time limit) Roundcube 1.6 and 1.7 end
+        // the request before PHP comes to the shutdown functions below and in
+        // create_temp_file(). What such a request of this account has left
+        // behind goes now: the lock is held, nobody uses these files any more.
+        $prefix = basename($path, 'lock');
+
+        if ($dh = @opendir($dir)) {
+            while (($name = readdir($dh)) !== false) {
+                if (strpos($name, $prefix) === 0 && $name !== $prefix . 'lock') {
+                    @unlink($dir . '/' . $name);
+                }
+            }
+
+            closedir($dh);
+        }
+
         $state = new stdClass();
         $state->path = $path;
 
-        // remove the file even after a fatal error (time limit); "static":
-        // the function must not keep this object and its message alive
+        // remove the file also if the request ends early (exit; Roundcube 1.4
+        // gets here after an uncaught exception or a fatal error as well);
+        // "static": the function must not keep this object and its message
+        // alive
         register_shutdown_function(static function () use ($state) {
             if ($state->path !== null) {
                 @unlink($state->path);
@@ -1005,8 +1029,9 @@ class edit_subject_engine
         }
 
         // tempnam() creates the file for the owner only. It falls back to
-        // the system temp dir and warns; avoid both.
-        $path = @tempnam($dir, $this->temp_prefix);
+        // the system temp dir and warns; avoid both. The name tells the
+        // account, see lock().
+        $path = @tempnam($dir, $this->temp_prefix . '.' . sha1($this->scope) . '.');
 
         if (!$path || dirname($path) !== $dir) {
             $this->remove_temp_file($path);
@@ -1015,7 +1040,7 @@ class edit_subject_engine
             return null;
         }
 
-        // remove the file even after a fatal error (memory, time limit)
+        // remove the file also if the request ends early, see lock()
         register_shutdown_function(static function () use ($path) {
             if (is_file($path)) {
                 @unlink($path);
@@ -1071,10 +1096,23 @@ interface edit_subject_store
     /** @return array|null ['flags' => raw flags, 'internaldate' => string, 'size' => int], NULL if not found */
     public function message_info($folder, $uid);
 
-    /** @return string|false Raw header block (BODY[HEADER]), cut after $max_bytes bytes if that is given */
-    public function fetch_header($folder, $uid, $max_bytes = 0);
+    /**
+     * Raw header block (BODY[HEADER]), cut after $max_bytes bytes if that is
+     * given. A block without the empty line at its end is complete only if it
+     * is the whole message, $size bytes; otherwise it did not arrive completely.
+     *
+     * @return string|false FALSE if the block could not be read completely
+     */
+    public function fetch_header($folder, $uid, $max_bytes = 0, $size = 0);
 
-    /** Write the raw body (BODY[TEXT]) into the open file, never more than $max_bytes bytes if that is given */
+    /**
+     * Write the raw body (BODY[TEXT]) into the open file, never more than
+     * $max_bytes bytes if that is given: one byte more than the body should
+     * have, so a longer body can be told from a complete one.
+     *
+     * @return bool FALSE if the server did not hand over the message. TRUE does
+     *              not mean that the body is complete, the size of the file tells.
+     */
     public function fetch_body($folder, $uid, $fp, $max_bytes = 0);
 
     /** @return int|bool|null New UID, true if stored without a usable APPENDUID, false if refused, NULL if not answered */

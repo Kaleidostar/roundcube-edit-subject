@@ -6,6 +6,7 @@ calls Roundcube actions the way rcmail.http_post() does.
 
 import json
 import re
+from urllib.parse import urlsplit
 
 import requests
 
@@ -106,6 +107,13 @@ class Roundcube:
             "_pass": password,
         }
         r = self.session.post(self.base + "?_task=login", data=data, timeout=120)
+        secure = re.fullmatch(r"/([A-Za-z0-9]{16})/", urlsplit(r.url).path)
+        if secure:
+            # use_secure_urls: every address carries a token of the session.
+            # That normally takes a rewrite rule of the web server; behind
+            # index.php Roundcube finds the token without one.
+            self.base += f"index.php/{secure.group(1)}/"
+            r = self.session.get(self.base, params={"_task": "mail"}, timeout=120)
         m = re.search(r'"request_token":"([^"]+)"', r.text)
         if r.status_code != 200 or not m or "_task=login" in r.url:
             raise RoundcubeError(f"login of {user} at {self.base} failed: HTTP {r.status_code} {r.url}")

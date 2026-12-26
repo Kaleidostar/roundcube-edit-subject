@@ -36,7 +36,34 @@ window.rcmail && rcmail.addEventListener('init', function () {
 
         // select the edited message again after a list reload (threads)
         rcmail.addEventListener('listupdate', function () {
+            // the check for new mail takes messages that are no longer listed
+            // out of the selection, without a "select" event
+            rcmail.edit_subject_selection = rcmail.message_list.selection.join();
             rcmail.edit_subject_select_pending();
+        });
+
+        // ... or the one the user selects while the list is reloaded
+        rcmail.message_list.addEventListener('select', function (list) {
+            // Ctrl, Shift, a checkbox and the menu "Select" tick a message
+            // without opening it. Roundcube goes by the same values here
+            // (without a preview nothing is opened anyway).
+            var selection = list.selection.join(),
+                ticked = list.multi_selecting || !!rcmail.dummy_select,
+                opens = rcmail.env.contentframe && !ticked && list.get_single_selection() == selection;
+
+            // The event also comes without a new selection, for example when
+            // a menu of the contextmenu plugin opens, and list.focus() may
+            // have set multi_selecting for an open message by then. In that
+            // case it only counts if Roundcube opens the message now: after
+            // "Compact" it does if the ticked one was clicked meanwhile.
+            if (opens || selection !== rcmail.edit_subject_selection) {
+                rcmail.edit_subject_selection = selection;
+                rcmail.edit_subject_ticked = !!rcmail.env.contentframe && ticked;
+            }
+
+            if (rcmail.edit_subject_pending && list.selection.length) {
+                rcmail.edit_subject_pending.id = rcmail.edit_subject_opened(list);
+            }
         });
     }
 
@@ -84,8 +111,14 @@ rcmail.edit_subject_open = function () {
     }
 
     // One request at a time. The answer is only used if it belongs to this
-    // message and the user is still in the folder he started from.
-    this.edit_subject_state = { id: uid, mbox: this.get_message_mailbox(uid), view: this.env.mailbox };
+    // message, the folder is still the same and the user has not begun to
+    // type somewhere else.
+    this.edit_subject_state = {
+        id: uid,
+        mbox: this.get_message_mailbox(uid),
+        view: this.env.mailbox,
+        focus: document.activeElement
+    };
 
     this.http_post('plugin.edit_subject_load', this.selection_post_data({ _uid: uid }),
         this.set_busy(true, 'edit_subject.loading'));
@@ -113,6 +146,14 @@ rcmail.edit_subject_dialog = function (data) {
         return;
     }
 
+    // nor if the focus is in another field (e.g. the search) meanwhile: what
+    // is typed there would go on in the dialog, and Enter would save it
+    if (document.activeElement !== state.focus
+        && $(document.activeElement).is('input:not([type=checkbox]), textarea, select, [contenteditable]')
+    ) {
+        return;
+    }
+
     // Everything the dialog saves comes from the answer it was opened with
     var mail = { id: state.id, uid: data.uid, mbox: data.mbox, original: data.subject };
 
@@ -124,18 +165,28 @@ rcmail.edit_subject_dialog = function (data) {
             spellcheck: 'true',
             dir: 'auto',
             'aria-describedby': 'edit-subject-notice'
-        }).val(data.subject),
+        }).val(String(data.subject || '').replace(/[\r\n]+/g, ' ')),
         content = $('<div class="edit-subject-dialog">').append(
             $('<label>').attr('for', 'edit-subject-input').text(this.get_label('newsubject', 'edit_subject')),
             input,
             $('<p class="hint">').attr('id', 'edit-subject-notice').text(this.get_label('replacenotice', 'edit_subject'))
         );
 
+    // The old subject may contain line breaks (encoded by the sender), a text
+    // field cannot: whether the user has changed anything is decided by what
+    // the field showed
+    mail.shown = input.val();
+
     var save = function () {
         var value = input.val();
 
+        // Enter once more while the answer is awaited
+        if (input.prop('readonly')) {
+            return false;
+        }
+
         // unchanged: close the dialog, nothing happens on the server
-        if (value === mail.original) {
+        if (value === mail.shown) {
             return true;
         }
 
@@ -161,6 +212,12 @@ rcmail.edit_subject_dialog = function (data) {
             post._list = 1;
         }
 
+        var dialog = input.closest('.ui-dialog'),
+            close = function () {
+                dialog.find('button.cancel').trigger('click');
+            },
+            request;
+
         ref.edit_subject_save_state = {
             uid: mail.uid,
             mbox: mail.mbox,
@@ -168,12 +225,29 @@ rcmail.edit_subject_dialog = function (data) {
             search: ref.env.search_request || null,
             multi: !!ref.env.multifolder_listing,
             action: ref.env.action,
-            open_uid: ref.env.uid || null
+            open_uid: ref.env.uid || null,
+            close: close
         };
 
-        ref.http_post('plugin.edit_subject', post, ref.set_busy(true, 'edit_subject.saving'));
+        request = ref.http_post('plugin.edit_subject', post, ref.set_busy(true, 'edit_subject.saving'));
 
-        return true;
+        // no request: another plugin has stopped it
+        if (!request) {
+            return true;
+        }
+
+        // The dialog stays open until the answer is there, so nobody starts a
+        // search or changes the folder behind it in the meantime: at the end
+        // of the request Roundcube writes back the session as it was at the
+        // beginning, the result of the last search included, and "select all"
+        // would then mean other messages than the ones shown.
+        // A button that gets disabled loses the focus, and Escape closes the
+        // dialog only while the focus is in it: back to the field.
+        input.prop('readonly', true).trigger('focus');
+        dialog.find('button.mainaction').prop('disabled', true);
+        request.always(close);
+
+        return false;
     };
 
     // Enter saves. Roundcube 1.6 and 1.7 would do that for an input marked
@@ -216,12 +290,16 @@ rcmail.edit_subject_done = function (data) {
 
     this.edit_subject_save_state = null;
 
-    // The answer may arrive late. Folder, search and view generation must all
-    // still be the ones from which this save was sent. A UID alone would fit
-    // another search result or a newly selected message as well.
-    if (data && state) {
-        current = String(data.old_uid) === String(state.uid) && data.mbox === state.mbox
-            && this.env.mailbox === state.view && (this.env.search_request || null) === state.search
+    if (data && state && String(data.old_uid) === String(state.uid) && data.mbox === state.mbox) {
+        // The dialog goes first: the focus returns to the old row and moves
+        // on to the new one, and an error in another plugin that reacts to
+        // the change does not leave the page locked.
+        state.close();
+
+        // The answer may arrive late. Folder, search and view generation must
+        // all still be the ones from which this save was sent. A UID alone
+        // would fit another search result or a newly selected message as well.
+        current = this.env.mailbox === state.view && (this.env.search_request || null) === state.search
             && !!this.env.multifolder_listing === state.multi && this.env.action === state.action
             && (this.env.uid || null) === state.open_uid;
     }
@@ -272,12 +350,25 @@ rcmail.edit_subject_shows = function (mbox) {
 };
 
 /**
- * Remember a message that is to be selected after the list of the folder
- * shown now has been reloaded
+ * The message the user has opened in the list, NULL if there is none. Rows
+ * that are only ticked do not count: selecting them again would open them.
+ * Not get_selection(): while a context menu is open, that is the message the
+ * menu belongs to.
  */
-rcmail.edit_subject_remember = function (id) {
+rcmail.edit_subject_opened = function (list) {
+    return this.edit_subject_ticked || list.selection.length != 1 ? null : list.selection[0];
+};
+
+/**
+ * Remember a message that is to be selected after the list of the folder
+ * shown now has been reloaded (NULL: none, the list only goes to the edited
+ * one). The old ID of the edited message stands for its new version.
+ */
+rcmail.edit_subject_remember = function (id, old_id, new_id) {
     this.edit_subject_pending = {
         id: id,
+        old_id: String(old_id),
+        new_id: new_id,
         mbox: this.env.mailbox,
         multi: !!this.env.multifolder_listing,
         search: this.env.search_request || null,
@@ -306,7 +397,7 @@ rcmail.edit_subject_has_row = function (list, id) {
  */
 rcmail.edit_subject_replace_row = function (old_id, data) {
     var list = this.message_list,
-        new_id = data.list_uid || data.uid;
+        new_id = data.list_uid || this.edit_subject_list_id(data.uid, data.mbox);
 
     if (!list) {
         return;
@@ -314,7 +405,8 @@ rcmail.edit_subject_replace_row = function (old_id, data) {
 
     var old_row = this.edit_subject_has_row(list, old_id) ? list.rows[old_id] : null,
         new_row = data.list_uid && this.edit_subject_has_row(list, new_id) ? list.rows[new_id] : null,
-        selected = old_row ? list.in_selection(old_id) : false;
+        selected = old_row ? list.in_selection(old_id) : false,
+        opened = this.edit_subject_opened(list);
 
     if (old_row && new_row && old_row.obj.parentNode) {
         // the server added the new row at the end of the list, move it
@@ -323,14 +415,19 @@ rcmail.edit_subject_replace_row = function (old_id, data) {
         $(old_row.obj).remove();
         delete this.env.messages[old_id];
 
-        if (selected) {
+        if (selected && opened) {
             list.select(new_id);
+        } else if (selected) {
+            // only ticked: it stays ticked, select() would open it
+            list.clear_selection(old_id, true);
+            list.select_row(new_id, CONTROL_KEY, true);
         }
         return;
     }
 
-    // thread view or row not found: reload the list and select the message
-    this.edit_subject_remember(new_id);
+    // thread view or row not found: reload the list and select the message,
+    // or the one the user has opened meanwhile
+    this.edit_subject_remember(list.selection.length ? opened : new_id, old_id, new_id);
     this.refresh_list();
 };
 
@@ -343,7 +440,7 @@ rcmail.edit_subject_replaced = function (data) {
         is_uid = function (v) {
             return (typeof v == 'number' || typeof v == 'string') && /^[1-9][0-9]{0,9}$/.test(String(v));
         },
-        old_id;
+        old_id, new_id;
 
     // The channel is open to every page of this origin: take nothing but
     // the expected types, and only for the user of this window
@@ -358,7 +455,8 @@ rcmail.edit_subject_replaced = function (data) {
 
     if (this.edit_subject_has_row(list, old_id)) {
         if (list.in_selection(old_id)) {
-            this.edit_subject_remember(this.edit_subject_list_id(data.uid, data.mbox));
+            new_id = this.edit_subject_list_id(data.uid, data.mbox);
+            this.edit_subject_remember(new_id, old_id, new_id);
         }
         this.refresh_list();
     }
@@ -370,14 +468,17 @@ rcmail.edit_subject_replaced = function (data) {
 rcmail.edit_subject_select_pending = function () {
     var list = this.message_list,
         pending = this.edit_subject_pending,
-        id, row, parent;
+        id, row, parent, menu;
 
     if (!pending || !list) {
         return;
     }
 
     this.edit_subject_pending = null;
-    id = pending.id;
+
+    // Until the reload the old row still stood there and could be clicked.
+    // With nothing to select the list goes to the edited message.
+    id = pending.id === null || String(pending.id) === pending.old_id ? pending.new_id : pending.id;
 
     // only in the list it was remembered for: in another folder or search
     // the same UID is another message, and selecting it would mark it as read
@@ -396,5 +497,22 @@ rcmail.edit_subject_select_pending = function () {
         row = parent;
     }
 
-    list.select(id);
+    // ... and its own one: Delete and Move take all messages of a collapsed
+    // thread if the first one is selected
+    row = list.rows[id];
+    if (row.has_children && !row.expanded) {
+        list.expand(row);
+    }
+
+    // While a context menu is open the list reports its message as selected.
+    // Roundcube would show that one, but Delete take the one selected here.
+    menu = !list.selection.length && list.get_selection(false).length > 0;
+
+    if (pending.id !== null && !menu) {
+        list.select(id);
+    } else {
+        // only ticked: select() would open it, so just move the focus there
+        list.select_row(id, CONTROL_KEY, false);
+        list.scrollto(id);
+    }
 };

@@ -50,7 +50,13 @@ class Env:
         if folder != "INBOX" and folder not in self._folders.setdefault(server, set()):
             imap.create(folder)
             self._folders[server].add(folder)
-        return imap.append(folder, raw, flags=flags, date=date)
+        uid = imap.append(folder, raw, flags=flags, date=date)
+        # Dovecot 2.4.5 corrects the UIDVALIDITY of a new folder when it is
+        # opened for the first time after that. Another connection can count
+        # 0 messages at this moment (STATUS: 3 of 400 times), and Roundcube
+        # then shows an empty list. So it happens here.
+        imap.select(folder)
+        return uid
 
     def control(self, **settings):
         """Write the control file read by the edit_subject_testkit plugin."""
@@ -126,6 +132,9 @@ def errorlog():
     return Log()
 
 
+_blamed_files = set()  # temp files a test has already failed for
+
+
 @pytest.fixture(autouse=True)
 def _global_checks(request):
     """No error log entries and no plugin temp files after any test.
@@ -137,7 +146,9 @@ def _global_checks(request):
     """
     offset = errorlog_size()
     yield
-    leftovers = plugin_temp_files()
+    # the runner cannot remove them: one failed test must not fail all others
+    leftovers = [name for name in plugin_temp_files() if name not in _blamed_files]
+    _blamed_files.update(leftovers)
     assert not leftovers, f"temp files left behind: {leftovers}"
     new = without_cache_race(errorlog_since(offset))
     allowed = [p for mark in request.node.iter_markers("allow_errorlog") for p in mark.args]

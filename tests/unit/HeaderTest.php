@@ -686,4 +686,34 @@ final class HeaderTest extends TestCase
             edit_subject_header::rewrite("From: a\r\nSubject: Old\r\n\r\n", 'New', true, true)
         );
     }
+
+    // -- fourth audit (test case 70) ----------------------------------------------
+
+    public function testOriginalSubjectIsFoldedUnderItsLongerName(): void
+    {
+        // A Subject line may be as long as a line can be. Under the longer
+        // name of the other field it would be too long. Only that first line
+        // is folded, a second line of the field stays as it is.
+        $max = 998;  // RFC 5322, section 2.1.1, without the line end
+        $longest = $max - strlen('Subject: ');
+        $fits = $max - strlen('X-Original-Subject: ');
+
+        foreach ([$fits => 1, $fits + 1 => 2, $longest => 2] as $length => $lines) {
+            $value = str_pad('', $length, 'word ');
+            $new = edit_subject_header::rewrite("Subject: {$value}\r\n second line\r\n\r\n", 'New', true);
+            $field = $this->rawField($new, 'x-original-subject');
+
+            $this->assertSame("X-Original-Subject: {$value} second line\r\n", str_replace("\r\n ", ' ', $field), 'folded, not changed');
+            $this->assertCount($lines + 1, explode("\r\n", rtrim($field)), "{$length} bytes");
+            $this->assertStringEndsWith("\r\n second line\r\n", $field);
+            $this->assertLessThanOrEqual($max, max(array_map('strlen', explode("\r\n", $field))));
+        }
+    }
+
+    public function testNoSecondOriginalSubjectInAMessageWithoutASubject(): void
+    {
+        $new = edit_subject_header::rewrite("From: a@example.test\r\nX-Original-Subject: First\r\n\r\n", 'New', true);
+
+        $this->assertSame("From: a@example.test\r\nX-Original-Subject: First\r\nSubject: New\r\n\r\n", $new);
+    }
 }

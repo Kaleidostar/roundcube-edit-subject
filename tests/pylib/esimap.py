@@ -211,6 +211,9 @@ class Imap:
         return Snapshot(uid, flags, internaldate, size, header, text)
 
     def uidnext(self, folder):
+        # Dovecot answers STATUS on the folder this connection has open with
+        # what the connection has seen so far, see count()
+        self.select(folder)
         typ, data = self.conn.status(quote(folder), "(UIDNEXT)")
         self._ok(typ, data, "STATUS UIDNEXT")
         return int(re.search(rb"UIDNEXT (\d+)", data[0]).group(1))

@@ -11,6 +11,7 @@ from pathlib import Path
 LOG_DIR = Path("/rc/logs")
 TEMP_DIR = Path("/rc/temp")
 CTL_DIR = Path("/rc/ctl")
+VMAIL_DIR = Path("/rc/vmail")
 PASSWORD = "password"
 
 RC_TAG = os.environ.get("RC_TAG", "1.7.7-apache")

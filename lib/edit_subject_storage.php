@@ -18,6 +18,9 @@
  */
 class edit_subject_storage implements edit_subject_store
 {
+    /** The lines of an answer to UID FETCH that count, see fetch_items() */
+    const LINES = '/^\* ([0-9]+ (FETCH|EXPUNGE)|VANISHED)\b/';
+
     /** @var rcube_imap */
     protected $storage;
 
@@ -93,7 +96,7 @@ class edit_subject_storage implements edit_subject_store
         }
 
         [$code, $response] = $conn->execute('UID FETCH', [(int) $uid, '(UID FLAGS INTERNALDATE RFC822.SIZE)'],
-            0, '/^\* [0-9]+ FETCH /');
+            0, self::LINES);
 
         if ($code != rcube_imap_generic::ERROR_OK) {
             return null;
@@ -122,7 +125,7 @@ class edit_subject_storage implements edit_subject_store
         return null;
     }
 
-    public function fetch_header($folder, $uid, $max_bytes = 0)
+    public function fetch_header($folder, $uid, $max_bytes = 0, $size = 0)
     {
         $conn = $this->conn($folder);
 
@@ -133,8 +136,18 @@ class edit_subject_storage implements edit_subject_store
         // with a limit the server sends at most that many bytes (partial fetch)
         $header = $conn->handlePartBody($folder, (int) $uid, true, 'HEADER', null, false, null, false, (int) $max_bytes);
 
-        // Roundcube returns what it has read when the connection breaks
-        // within the data: a header block cut off somewhere
+        // Roundcube also returns what it has read when the server falls
+        // silent within the data for longer than the timeout. If the server
+        // goes on later, the rest of the header - text the sender wrote -
+        // would be read as the answer to the next command. So nothing more
+        // is asked on this connection (a request never reconnects).
+        if (is_string($header) && strlen($header) !== (int) $max_bytes && strlen($header) !== (int) $size
+            && !preg_match('/(^|\n)\r?\n$/D', substr($header, -3))
+        ) {
+            $conn->closeConnection();
+        }
+
+        // the same when the connection breaks: a header block cut off somewhere
         return $this->storage->is_connected() ? $header : false;
     }
 
@@ -149,9 +162,10 @@ class edit_subject_storage implements edit_subject_store
         $max_bytes = max(0, (int) $max_bytes);
 
         // The partial fetch only asks: the server decides how long the
-        // literal is. The write filter makes the limit hold for the file,
-        // Roundcube stops writing at the first refused chunk.
-        $cap = $max_bytes ? edit_subject_write_cap::append($fp, $max_bytes) : null;
+        // literal is. The write filter makes the limit hold for the file and
+        // counts what comes in.
+        $count = (object) ['left' => $max_bytes, 'seen' => 0];
+        $cap = $max_bytes ? edit_subject_write_cap::append($fp, $count) : null;
 
         if ($cap === false) {
             // no limit, no fetch: the caller finds the body missing
@@ -159,14 +173,42 @@ class edit_subject_storage implements edit_subject_store
         }
 
         try {
-            // streams the literal into the file, in chunks of 1 MB
-            // (Roundcube 1.6 and 1.7) or line by line (Roundcube 1.4)
-            return $conn->handlePartBody($folder, (int) $uid, true, 'TEXT', null, false, $fp, false, $max_bytes);
+            // Dovecot takes the size of a message from the name of its
+            // Maildir file. If that is too small, it ends the body there and
+            // says nothing. A request that needs the MIME parts makes it read
+            // the whole message first; then the body comes complete, and the
+            // caller sees that it does not fit the size. One byte is the least
+            // that can be asked for. FALSE: the message is gone, or the server
+            // has not read it; then its body is not asked for. (Not with
+            // execute(): it never returns if the connection breaks before the
+            // byte that was announced.)
+            $first = $conn->handlePartBody($folder, (int) $uid, true, '1', null, false, null, false, 1);
+
+            if ($first === false) {
+                return false;
+            }
+
+            // Streams the literal into the file, in chunks of 1 MB
+            // (Roundcube 1.6 and 1.7) or line by line (Roundcube 1.4). What it
+            // returns is not reliable: Roundcube 1.6 and 1.4 return FALSE
+            // after a complete body, and 0 after an empty one.
+            $conn->handlePartBody($folder, (int) $uid, true, 'TEXT', null, false, $fp, false, $max_bytes);
         } finally {
             if ($cap) {
                 stream_filter_remove($cap);
             }
         }
+
+        // Not all of the body (the limit is one byte more than it should
+        // have): as with the header, the rest may still be on its way. What
+        // came in counts, not what the file holds: on a full disk Roundcube
+        // stops within the literal, too, unless it was the last piece. NIL
+        // and no body: Dovecot still showed a message that is gone.
+        if ($count->seen < $max_bytes - 1 && ($count->seen || $first !== null)) {
+            $conn->closeConnection();
+        }
+
+        return true;
     }
 
     public function append($folder, $path, $flags, $internaldate)
@@ -266,7 +308,7 @@ class edit_subject_storage implements edit_subject_store
             return null;
         }
 
-        [$code, $response] = $conn->execute('UID FETCH', [(int) $uid, '(UID)'], 0, '/^\* [0-9]+ FETCH /');
+        [$code, $response] = $conn->execute('UID FETCH', [(int) $uid, '(UID)'], 0, self::LINES);
 
         if ($code != rcube_imap_generic::ERROR_OK) {
             return null;
@@ -309,6 +351,11 @@ class edit_subject_storage implements edit_subject_store
      * at all: the data may hold anything, also text that looks like a FETCH
      * line. The items asked for here never come as literals.
      *
+     * A server may still show a message another client has removed and name
+     * the removal further down in the same answer. Such a message is left
+     * out. "* n EXPUNGE" gives its number in the folder, and the messages
+     * behind it move up by one; "* VANISHED" (QRESYNC) gives UIDs.
+     *
      * @param string $response Lines of a FETCH response
      * @param bool   $complete Set to FALSE if a FETCH line (or the whole
      *                         response) was not understood, TRUE otherwise
@@ -318,7 +365,7 @@ class edit_subject_storage implements edit_subject_store
      */
     public static function fetch_items($response, &$complete = null)
     {
-        $result = [];
+        $result = $numbers = [];
         $complete = true;
 
         if (preg_match('/\{[0-9]+\+?\}\r?\n/', (string) $response)) {
@@ -328,7 +375,29 @@ class edit_subject_storage implements edit_subject_store
         }
 
         foreach (preg_split('/\r?\n/', (string) $response) as $line) {
-            if (!preg_match('/^\* [0-9]+ FETCH \(/', $line, $m)) {
+            if (preg_match('/^\* ([0-9]+) EXPUNGE\b/', $line, $m)) {
+                foreach ($numbers as $i => $number) {
+                    if ($number === (int) $m[1]) {
+                        unset($result[$i], $numbers[$i]);
+                    } elseif ($number > (int) $m[1]) {
+                        $numbers[$i]--;
+                    }
+                }
+
+                continue;
+            }
+
+            if (preg_match('/^\* VANISHED ([0-9:,]+)/', $line, $m)) {
+                foreach ($result as $i => $items) {
+                    if (self::in_set($items['UID'] ?? null, $m[1])) {
+                        unset($result[$i], $numbers[$i]);
+                    }
+                }
+
+                continue;
+            }
+
+            if (!preg_match('/^\* ([0-9]+) FETCH \(/', $line, $m)) {
                 continue;
             }
 
@@ -355,9 +424,26 @@ class edit_subject_storage implements edit_subject_store
             }
 
             $result[] = $items;
+            $numbers[] = (int) $m[1];
         }
 
         return $result;
+    }
+
+    /**
+     * Whether a UID is named by a set of UIDs like "3,7:9"
+     */
+    protected static function in_set($uid, $set)
+    {
+        foreach (explode(',', $set) as $range) {
+            $ends = array_map('intval', explode(':', $range));
+
+            if ((int) $uid >= min($ends) && (int) $uid <= max($ends)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -476,38 +562,34 @@ class edit_subject_storage implements edit_subject_store
 }
 
 /**
- * Write filter that refuses everything beyond a number of bytes.
+ * Write filter that lets a number of bytes pass and drops the rest.
  *
- * A write that would go beyond the limit is refused as a whole (fwrite()
- * returns FALSE), so the file never grows beyond it, whatever length the
- * server announces for its literal (measured with PHP 7.4, 8.1 and 8.4).
+ * The file never grows beyond the limit, whatever length the server
+ * announces for its literal, and a longer literal always fills it up to the
+ * limit, so the caller sees that there was more. The writer does not notice:
+ * fwrite() reports every byte as written (measured with PHP 7.4, 8.1 and
+ * 8.4). A refused write would make Roundcube stop within the literal and
+ * take the rest of the message for answers of the server.
+ *
+ * The parameter of the filter is an object: "left", the bytes that may still
+ * pass, and "seen", the bytes that have come in.
  */
 class edit_subject_write_cap extends php_user_filter
 {
     const NAME = 'edit_subject.write_cap';
-
-    /** @var int Bytes still allowed */
-    protected $left = 0;
 
     /**
      * Put the filter on a stream for writing.
      *
      * @return resource|false The filter, for stream_filter_remove()
      */
-    public static function append($fp, $max_bytes)
+    public static function append($fp, $count)
     {
         if (!in_array(self::NAME, stream_get_filters(), true) && !stream_filter_register(self::NAME, self::class)) {
             return false;
         }
 
-        return @stream_filter_append($fp, self::NAME, STREAM_FILTER_WRITE, (int) $max_bytes);
-    }
-
-    public function onCreate(): bool
-    {
-        $this->left = (int) $this->params;
-
-        return $this->left > 0;
+        return @stream_filter_append($fp, self::NAME, STREAM_FILTER_WRITE, $count);
     }
 
     // $closing without a type: PHP 7.4 declares the parameter that way and
@@ -515,13 +597,19 @@ class edit_subject_write_cap extends php_user_filter
     public function filter($in, $out, &$consumed, $closing): int
     {
         while ($bucket = stream_bucket_make_writeable($in)) {
-            if ($bucket->datalen > $this->left) {
-                return PSFS_ERR_FATAL;
+            $consumed += $bucket->datalen;
+            $this->params->seen += $bucket->datalen;
+
+            if ($bucket->datalen > $this->params->left) {
+                $bucket->data = substr($bucket->data, 0, $this->params->left);
+                $bucket->datalen = $this->params->left;
             }
 
-            $this->left -= $bucket->datalen;
-            $consumed += $bucket->datalen;
-            stream_bucket_append($out, $bucket);
+            $this->params->left -= $bucket->datalen;
+
+            if ($bucket->datalen > 0) {
+                stream_bucket_append($out, $bucket);
+            }
         }
 
         return PSFS_PASS_ON;

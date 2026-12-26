@@ -1,7 +1,14 @@
 <?php
 
 // Edit subject plugin options
-// Copy this file to config.inc.php and change the values there.
+//
+// The options can be set in Roundcube's main configuration or here: copy this
+// file to config.inc.php and remove the "//" in front of the option. What is
+// set here wins over the main configuration. Composer creates config.inc.php
+// as a copy of this file, so nothing is set in it: as long as it stays that
+// way, the main configuration counts, and without it the defaults below.
+
+$config = [];
 
 // Keep the original subject in an X-Original-Subject header field.
 // The field is written on the first edit only and is never changed later,
@@ -9,11 +16,13 @@
 // It is a reminder, not a proof: a field of that name that a message already
 // carries (a sender may add one) is left alone just the same, and the real
 // first subject is not recorded then.
-$config['edit_subject_keep_original'] = false;
+// Default: false
+// $config['edit_subject_keep_original'] = true;
 
 // Maximum size of the complete message (header and body), in bytes or with
 // a unit K, M or G like Roundcube's own size options ('64M'). Larger
-// messages are refused before any message data is fetched. The default is
-// 64 MiB. Any other value (0, negative numbers, fractions, booleans) is no
-// size: the default applies and the error log says so.
-$config['edit_subject_max_message_size'] = 67108864;
+// messages are refused before any message data is fetched. Any other value
+// (0, negative numbers, fractions, booleans) is no size: the default applies
+// and the error log says so.
+// Default: 67108864 (64 MiB)
+// $config['edit_subject_max_message_size'] = '25M';

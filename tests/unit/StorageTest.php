@@ -1,6 +1,7 @@
 <?php
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
 // The few names of Roundcube that edit_subject_storage touches. The values
@@ -219,8 +220,9 @@ final class StorageTest extends TestCase
 
     public function testFailedCommandIsUnknown(): void
     {
+        // the lines before the NO would be enough for an answer
         $this->imap->conn->code = rcube_imap_generic::ERROR_NO;
-        $this->imap->conn->response = $this->line('UID 3');
+        $this->imap->conn->response = $this->line('UID 3 FLAGS (\\Seen) INTERNALDATE "' . self::DATE . '" RFC822.SIZE 667');
 
         $this->assertNull($this->store->exists('INBOX', 3));
         $this->assertNull($this->store->message_info('INBOX', 3));
@@ -377,10 +379,11 @@ final class StorageTest extends TestCase
         $fp = fopen($path, 'r+b');
 
         try {
-            $this->store->fetch_body('INBOX', 5, $fp, 1000);
+            $this->assertTrue($this->store->fetch_body('INBOX', 5, $fp, 1000));
             fflush($fp);
-            $this->assertSame(['TEXT', 1000], $this->imap->conn->parts[0], 'partial fetch asked for');
-            $this->assertLessThanOrEqual(1000, fstat($fp)['size'], 'nothing beyond the limit in the file');
+            $this->assertSame(['TEXT', 1000], end($this->imap->conn->parts), 'partial fetch asked for');
+            $this->assertSame(1000, fstat($fp)['size'], 'nothing beyond the limit in the file');
+            $this->assertTrue($this->imap->conn->write_ended, 'Roundcube reads the literal to its end');
 
             // the limit ends with the fetch
             $this->assertSame(1, fwrite($fp, 'Z'));
@@ -391,7 +394,7 @@ final class StorageTest extends TestCase
             $this->store->fetch_body('INBOX', 5, $fp);
             fflush($fp);
             $this->assertSame(3 * 1024 * 1024, fstat($fp)['size']);
-            $this->assertSame(['TEXT', 0], $this->imap->conn->parts[1]);
+            $this->assertSame(['TEXT', 0], end($this->imap->conn->parts));
 
             // a body that fits arrives completely
             $this->imap->conn->body_literal = str_repeat('C', 999);
@@ -409,7 +412,8 @@ final class StorageTest extends TestCase
     public function testLimitHoldsWhenTheBodyArrivesLineByLine(): void
     {
         // test case 52; Roundcube 1.4 writes the literal line by line, not
-        // in chunks of 1 MB: lines are written until one does not fit
+        // in chunks of 1 MB. The file is filled up to the limit all the same,
+        // so the caller sees that there was more (test case 66).
         $this->imap->conn->body_literal = str_repeat(str_repeat('L', 76) . "\r\n", 100);
         $this->imap->conn->by_line = true;
         $path = tempnam(sys_get_temp_dir(), 'es-cap');
@@ -419,8 +423,8 @@ final class StorageTest extends TestCase
             $this->store->fetch_body('INBOX', 5, $fp, 1000);
             fflush($fp);
 
-            // 12 lines of 78 bytes fit, the 13th would go beyond 1000
-            $this->assertSame(12 * 78, fstat($fp)['size']);
+            $this->assertSame(1000, fstat($fp)['size'], '12 lines of 78 bytes and the start of the 13th');
+            $this->assertTrue($this->imap->conn->write_ended);
         } finally {
             fclose($fp);
             unlink($path);
@@ -444,6 +448,339 @@ final class StorageTest extends TestCase
         $this->imap->conn->selected = null;
         $this->assertTrue($this->store->read_only('INBOX'));
     }
+
+    // -- the answer names a removal (fourth audit, test case 63) -----------------
+
+    /** What stands behind the FETCH line of message number 2 with the UID 3 */
+    public static function removalsOfTheMessage(): array
+    {
+        return [
+            'its number' => ['* 2 EXPUNGE'],
+            'its number after the one before it went' => ["* 1 EXPUNGE\r\n* 1 EXPUNGE"],
+            'its number after one behind it went' => ["* 3 EXPUNGE\r\n* 2 EXPUNGE"],
+            'its number, others follow' => ["* 2 EXPUNGE\r\n* 2 EXPUNGE\r\n* 1 EXPUNGE"],
+            'its UID' => ['* VANISHED 3'],
+            'its UID among others' => ['* VANISHED 1,3,5:9'],
+            'a range with its UID' => ['* VANISHED 7,2:4'],
+            'a range that begins with it' => ['* VANISHED 3:4'],
+            'a range that ends with it, larger number first' => ['* VANISHED 3:1'],
+        ];
+    }
+
+    /**
+     * Another client has removed the message, but this connection still
+     * shows it: Dovecot answers the FETCH and names the removal in the same
+     * answer. Taking the FETCH line alone, the plugin deleted the original
+     * although the copy was gone, or kept both versions.
+     */
+    /** @dataProvider removalsOfTheMessage */
+    #[DataProvider('removalsOfTheMessage')]
+    public function testRemovalNamedInTheSameAnswerCounts(string $removal): void
+    {
+        $this->imap->conn->response = $this->line('UID 3', 2) . "\r\n{$removal}\r\n* 0 RECENT";
+        $this->assertFalse($this->store->exists('INBOX', 3));
+
+        $info = 'UID 3 FLAGS (\\Seen) INTERNALDATE "' . self::DATE . '" RFC822.SIZE 667';
+        $this->imap->conn->response = $this->line($info, 2) . "\r\n{$removal}";
+        $this->assertNull($this->store->message_info('INBOX', 3));
+    }
+
+    /** The same place, but the message stays */
+    public static function removalsOfOtherMessages(): array
+    {
+        return [
+            'the one before it' => ['* 1 EXPUNGE'],
+            'the one behind it' => ['* 3 EXPUNGE'],
+            'a number that begins like its own' => ['* 21 EXPUNGE'],
+            'the one before it, then the one that has its number now' => ["* 1 EXPUNGE\r\n* 2 EXPUNGE"],
+            'a hundred behind it' => [implode("\r\n", array_fill(0, 100, '* 3 EXPUNGE'))],
+            'UIDs on both sides' => ['* VANISHED 1:2,4:300'],
+            'UIDs that begin or end like its own' => ['* VANISHED 13,30:33'],
+        ];
+    }
+
+    /**
+     * In a folder many users work in every answer names a removal. When the
+     * plugin asked again each time and gave up after the third answer, both
+     * versions of the message stayed (load tests of 25.12.2026).
+     */
+    /** @dataProvider removalsOfOtherMessages */
+    #[DataProvider('removalsOfOtherMessages')]
+    public function testRemovalOfAnotherMessageChangesNothing(string $removal): void
+    {
+        $this->imap->conn->response = $this->line('UID 3', 2) . "\r\n{$removal}";
+        $this->assertTrue($this->store->exists('INBOX', 3));
+
+        $info = 'UID 3 FLAGS (\\Seen) INTERNALDATE "' . self::DATE . '" RFC822.SIZE 667';
+        $this->imap->conn->response = $this->line($info, 2) . "\r\n{$removal}";
+        $this->assertSame(667, $this->store->message_info('INBOX', 3)['size']);
+        $this->assertCount(2, $this->imap->conn->asked, 'one question each');
+    }
+
+    public function testOnlyRemovalsBehindTheMessageAreItsOwn(): void
+    {
+        // the number is given to the message only after that removal
+        $this->imap->conn->response = "* 2 EXPUNGE\r\n" . $this->line('UID 3', 2);
+        $this->assertTrue($this->store->exists('INBOX', 3));
+        $this->imap->conn->response = "* VANISHED 7\r\n" . $this->line('UID 3', 2);
+        $this->assertTrue($this->store->exists('INBOX', 3));
+
+        // several messages, one of them in a line that is not understood
+        $this->imap->conn->response = implode("\r\n", [
+            $this->line('UID 3', 2), '* 4 FETCH (UID 5', $this->line('UID 6', 5), '* 2 EXPUNGE', $this->line('UID 7', 5), '* 4 EXPUNGE',
+        ]);
+        $this->assertNull($this->store->exists('INBOX', 3), 'gone, but not every line was understood');
+        $this->assertNull($this->store->exists('INBOX', 6), 'number 5 at first, 4 when it went');
+        $this->assertTrue($this->store->exists('INBOX', 7));
+
+        // keywords may be named like that as well
+        $this->imap->conn->response = "* 7 EXISTS\r\n" . $this->line('FLAGS (EXPUNGE VANISHED) UID 3');
+        $this->assertTrue($this->store->exists('INBOX', 3));
+    }
+
+    // -- the message arrives incompletely (fourth audit, test cases 66 and 67) ----
+
+    public static function headerBlocks(): array
+    {
+        return [
+            // block, size of the message, limit, complete
+            'complete' => ["Subject: x\r\n\r\n", 500, 1000, true],
+            'complete, bare line feeds' => ["Subject: x\n\n", 500, 1000, true],
+            'message starts with the empty line' => ["\r\n", 500, 1000, true],
+            'the whole message, no empty line' => ["Subject: x\r\n", 12, 1000, true],
+            'cut at the limit' => ['Subject: x', 500, 10, true],
+            'ends within a line' => ['Subject: x', 500, 1000, false],
+            'ends behind a line' => ["Subject: x\r\n", 500, 1000, false],
+            'ends within the empty line' => ["Subject: x\r\n\r", 500, 1000, false],
+            'size of the message not known' => ["Subject: x\r\n", 0, 1000, false],
+            'nothing of the literal' => ['', 500, 1000, false],
+        ];
+    }
+
+    /**
+     * Roundcube 1.6 and 1.7 return what they have when the server falls
+     * silent within the data. The rest of the header, text of the sender,
+     * would then be read as the answer to the next command.
+     */
+    /** @dataProvider headerBlocks */
+    #[DataProvider('headerBlocks')]
+    public function testIncompleteHeaderEndsTheConnection(string $block, int $size, int $limit, bool $complete): void
+    {
+        $this->imap->conn->header_block = $block;
+        $this->imap->conn->response = $this->line('UID 5');
+
+        $this->assertSame($complete ? $block : false, $this->store->fetch_header('INBOX', 5, $limit, $size));
+        $this->assertSame(!$complete, $this->imap->conn->closed);
+
+        // nothing is asked, let alone deleted, on a connection given up
+        $this->assertSame($complete ? true : null, $this->store->exists('INBOX', 5));
+        $this->assertSame($complete, $this->store->delete('INBOX', 5));
+        $this->assertCount($complete ? 1 : 0, $this->imap->deleted);
+    }
+
+    public function testNoHeaderAtAllLeavesTheConnectionOpen(): void
+    {
+        // the message is gone: that is an answer, not an interruption
+        // (Dovecot says NIL at first and sends no FETCH line later on)
+        foreach ([null, false] as $answer) {
+            $this->imap->conn->header_block = $answer;
+
+            $this->assertIsNotString($this->store->fetch_header('INBOX', 5, 1000, 500));
+            $this->assertFalse($this->imap->conn->closed);
+        }
+    }
+
+    public function testBodyThatStopsEarlyEndsTheConnection(): void
+    {
+        // the limit is one byte more than the body should have
+        foreach ([1000 => false, 999 => false, 998 => true, 1 => true, 0 => true] as $bytes => $closed) {
+            $imap = new StandInImap();
+            $imap->conn->body_literal = str_repeat('B', $bytes);
+            $fp = $this->file_with('header');
+
+            (new edit_subject_storage($imap))->fetch_body('INBOX', 5, $fp, 1000);
+            $this->assertSame(strlen('header') + $bytes, fstat($fp)['size']);
+            $this->assertSame($closed, $imap->conn->closed, "{$bytes} of 999 bytes");
+            fclose($fp);
+        }
+
+        // a body of a message without one, and a fetch without a limit
+        foreach ([1, 0] as $limit) {
+            $imap = new StandInImap();
+            $fp = $this->file_with('header');
+            (new edit_subject_storage($imap))->fetch_body('INBOX', 5, $fp, $limit);
+            $this->assertFalse($imap->conn->closed, "limit {$limit}");
+            fclose($fp);
+        }
+    }
+
+    public function testBodyThatCannotBeWrittenEndsTheConnection(): void
+    {
+        // On a full disk Roundcube stops within the literal, and the rest of
+        // the body is still to come - also if not a single byte got into the
+        // file. Only a literal that was read to its end, here in one piece,
+        // leaves the connection in order.
+        foreach ([[30000, false, true], [3000, false, false], [30000, true, true], [3000, true, true]] as [$lines, $by_line, $closed]) {
+            $imap = new StandInImap();
+            $imap->conn->by_line = $by_line;
+            $imap->conn->body_literal = str_repeat(str_repeat('L', 76) . "\r\n", $lines);
+            $fp = fopen('/dev/full', 'r+b');
+
+            (new edit_subject_storage($imap))->fetch_body('INBOX', 5, $fp, strlen($imap->conn->body_literal) + 1);
+            $this->assertFalse($imap->conn->write_ended, 'nothing can be written');
+            $this->assertSame($closed, $imap->conn->closed, "{$lines} lines, " . ($by_line ? 'line by line' : 'in chunks'));
+            fclose($fp);
+        }
+    }
+
+    public function testNoBodyOfAMessageThatIsGoneLeavesTheConnectionOpen(): void
+    {
+        // Dovecot answers NIL to both requests when another client has just
+        // removed the message. NIL alone says nothing about the body.
+        foreach ([[null, '', false], ['', '', true], [null, 'body', true]] as [$first_byte, $body, $closed]) {
+            $imap = new StandInImap();
+            $imap->conn->first_byte = $first_byte;
+            $imap->conn->body_literal = $body;
+            $fp = $this->file_with('header');
+
+            $this->assertTrue((new edit_subject_storage($imap))->fetch_body('INBOX', 5, $fp, 1000));
+            $this->assertSame($closed, $imap->conn->closed, var_export([$first_byte, $body], true));
+            fclose($fp);
+        }
+    }
+
+    public function testServerReadsTheWholeMessageBeforeTheBodyIsFetched(): void
+    {
+        // Dovecot ends the body where the size in the name of its Maildir
+        // file says so - unless it had to look at the MIME parts before. The
+        // order of the two requests is what counts; the integration test
+        // shows the effect.
+        $fp = $this->file_with('');
+        $this->store->fetch_body('INBOX', 5, $fp, 1000);
+        fclose($fp);
+
+        $this->assertSame([
+            ['1', [5], 1],
+            ['TEXT', [5], 1000],
+        ], $this->imap->conn->asked);
+    }
+
+    public function testNoBodyOfAMessageTheServerDoesNotRead(): void
+    {
+        // Refused, or the message is gone: without the first request the
+        // body might end too early unnoticed (see above)
+        $this->imap->conn->first_byte = false;
+        $this->imap->conn->body_literal = 'body';
+        $fp = $this->file_with('header');
+
+        $this->assertFalse($this->store->fetch_body('INBOX', 5, $fp, 1000));
+        $this->assertSame([['1', 1]], $this->imap->conn->parts, 'the body is not asked for');
+        $this->assertSame(strlen('header'), fstat($fp)['size']);
+        $this->assertFalse($this->imap->conn->closed, 'nothing was cut off');
+
+        // the limit does not outlive the request
+        $this->assertSame(1001, fwrite($fp, str_repeat('x', 1001)));
+        fflush($fp);
+        $this->assertSame(strlen('header') + 1001, fstat($fp)['size']);
+        fclose($fp);
+    }
+
+    public function testEmptyFirstPartIsAnAnswer(): void
+    {
+        // "{0}" and NIL
+        foreach (['', null] as $first_byte) {
+            $imap = new StandInImap();
+            $imap->conn->first_byte = $first_byte;
+            $imap->conn->body_literal = 'body';
+            $fp = $this->file_with('');
+
+            $this->assertTrue((new edit_subject_storage($imap))->fetch_body('INBOX', 5, $fp, 5));
+            $this->assertSame(4, fstat($fp)['size']);
+            fclose($fp);
+        }
+    }
+
+    // -- checks no test asked for until the fourth audit (test case 70) -------------
+
+    /**
+     * Without its write filter the limit would only be a request to the
+     * server, so nothing is fetched then.
+     *
+     * @runInSeparateProcess
+     */
+    #[RunInSeparateProcess]
+    public function testNoBodyWithoutTheWriteFilter(): void
+    {
+        // PHP refuses the filter: the name is taken by one that never starts
+        $this->assertTrue(stream_filter_register(edit_subject_write_cap::NAME, RefusingFilter::class));
+        $this->imap->conn->body_literal = 'body';
+        $fp = $this->file_with('');
+
+        $this->assertFalse($this->store->fetch_body('INBOX', 5, $fp, 1000));
+        $this->assertSame([], $this->imap->conn->asked);
+        $this->assertSame(0, fstat($fp)['size']);
+        fclose($fp);
+    }
+
+    public function testQuotedStringWithoutAnEndIsNoInformation(): void
+    {
+        // Reading on behind the end of the line would never stop. The time
+        // limit (CPU time) ends the whole run then.
+        set_time_limit(20);
+
+        try {
+            foreach (['UID 123 X-ITEM "abc', 'UID 123 X-ITEM "abc\\', 'UID 123 X-ITEM "'] as $items) {
+                $this->imap->conn->response = "* 7 FETCH ({$items}";
+                $this->assertNull($this->store->exists('INBOX', 123), $items);
+                $this->assertNull($this->store->message_info('INBOX', 123), $items);
+            }
+        } finally {
+            set_time_limit(0);
+        }
+    }
+
+    public function testRightsThatCannotBeReadAreNoRights(): void
+    {
+        $this->assertNull($this->store->rights('INBOX'), 'server without ACL: nothing to check');
+
+        $this->imap->session_capabilities = ['UIDPLUS', 'ACL'];
+        $this->imap->my_rights = ['l', 'r', 'i'];
+        $this->assertSame(['l', 'r', 'i'], $this->store->rights('INBOX'));
+
+        // MYRIGHTS failed: "no rights", not "no ACL"
+        $this->imap->my_rights = null;
+        $this->assertSame([], $this->store->rights('INBOX'));
+    }
+
+    public function testRefusedDeletionIsReported(): void
+    {
+        // A copy this connection has never seen counts as removed only if
+        // the server has accepted its deletion
+        $this->imap->delete_result = false;
+
+        $this->assertFalse($this->store->delete('INBOX', 5));
+        $this->assertSame([[5, 'INBOX']], $this->imap->deleted);
+    }
+
+    /** @return resource An open file that holds $content, removed when it is closed */
+    private function file_with(string $content)
+    {
+        $fp = tmpfile();
+        fwrite($fp, $content);
+
+        return $fp;
+    }
+}
+
+/**
+ * A filter of that name exists, but it cannot be put on a stream.
+ */
+final class RefusingFilter extends php_user_filter
+{
+    public function onCreate(): bool
+    {
+        return false;
+    }
 }
 
 /**
@@ -458,8 +795,10 @@ final class StandInImap
     public int $error_code = 0;
     public array $saved = [];
     public array $deleted = [];
+    public bool $delete_result = true;
     public array $unflagged = [];
     public bool $alive = true;
+    public ?array $my_rights = null;        // answer to MYRIGHTS, NULL if it failed
 
     public function __construct()
     {
@@ -468,7 +807,7 @@ final class StandInImap
 
     public function is_connected()
     {
-        return $this->alive;
+        return $this->alive && !$this->conn->closed;
     }
 
     public function unset_flag($uids, $flag, $folder = null)
@@ -485,7 +824,7 @@ final class StandInImap
 
     public function check_connection()
     {
-        return $this->connected;
+        return $this->connected && !$this->conn->closed;    // a request never reconnects
     }
 
     public function save_message($folder, &$message, $headers = '', $is_file = false, $flags = [], $date = null, $binary = false)
@@ -499,7 +838,12 @@ final class StandInImap
     {
         $this->deleted[] = [$uids, $folder];
 
-        return true;
+        return $this->delete_result;
+    }
+
+    public function my_rights($folder)
+    {
+        return $this->my_rights;
     }
 
     public function get_error_code()
@@ -529,8 +873,13 @@ final class StandInConn
     public ?string $raw_response = null;    // handed over as it is, like a line with a literal
     public int $code = 0;
     public array $parts = [];
+    public array $asked = [];               // [command, arguments, options] of every execute()
+    public $first_byte = 'x';               // answer to the request before the body: BODY[1]<0.1>
+    public $header_block = "Subject: x\r\n\r\n";
     public string $body_literal = '';       // what the server sends for BODY[TEXT]
     public bool $by_line = false;           // write it to the file line by line, as Roundcube 1.4 does
+    public bool $closed = false;            // closeConnection() was called
+    public ?bool $write_ended = null;       // whether the whole literal was written, NULL if none was fetched
 
     public function select($folder)
     {
@@ -550,6 +899,8 @@ final class StandInConn
     /** Like rcube_imap_generic::execute() with a filter: matching lines only */
     public function execute($command, $arguments = [], $options = 0, $filter = null)
     {
+        $this->asked[] = [$command, $arguments, $options];
+
         if ($this->raw_response !== null) {
             return [$this->code, $this->raw_response];
         }
@@ -563,6 +914,11 @@ final class StandInConn
         $file = null, $formatted = false, $max_bytes = 0)
     {
         $this->parts[] = [$part, $max_bytes];
+        $this->asked[] = [$part, [$id], $max_bytes];
+
+        if ($part === '1') {
+            return $this->first_byte;
+        }
 
         if ($file) {
             // like Roundcube: the literal in chunks of 1 MB (1.6 and 1.7)
@@ -570,7 +926,8 @@ final class StandInConn
             // the server decides the length
             $chunks = $this->by_line
                 ? preg_split('/(?<=\n)/', $this->body_literal, -1, PREG_SPLIT_NO_EMPTY)
-                : str_split($this->body_literal, 1024 * 1024);
+                : ($this->body_literal === '' ? [] : str_split($this->body_literal, 1024 * 1024));
+            $this->write_ended = false;
 
             foreach ($chunks as $chunk) {
                 if (@fwrite($file, $chunk) === false) {
@@ -578,9 +935,16 @@ final class StandInConn
                 }
             }
 
+            $this->write_ended = true;
+
             return true;
         }
 
-        return "Subject: x\r\n\r\n";
+        return $this->header_block;
+    }
+
+    public function closeConnection()
+    {
+        $this->closed = true;
     }
 }

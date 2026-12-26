@@ -39,7 +39,23 @@
  *                       <user>.waiting.<name> exists. The load tests use this
  *                       to have many requests in the middle of the procedure
  *                       at the same moment.
- * Observation: every APPEND from a file is recorded in
+ *   expunge_before_fetch  {"uid": n, "items": "(UID)", "nth": k}: right before
+ *                       the k-th UID FETCH of exactly these items for message
+ *                       n, that message is flagged \Deleted and expunged over
+ *                       a second connection. The connection of the plugin
+ *                       still shows it to this command and learns of the
+ *                       removal in the same answer. The items "BODY[1]" mean
+ *                       the request for that part of the message.
+ *   expunge_others_before_fetch  list of UID sets like "3,25": right before
+ *                       every FETCH of a request to Roundcube the next set is
+ *                       flagged \Deleted and expunged the same way, as in a
+ *                       folder many users work in
+ *   exhaust_memory_in_saved_hook  a message_saved hook takes all the memory
+ *                       there is: PHP ends the request with a fatal error
+ *                       between the APPEND and the check of the copy
+ * Observation: every APPEND from a file and every removal by
+ * expunge_before_fetch and expunge_others_before_fetch (with the answer the
+ * plugin got) is recorded in
  *   /var/roundcube/testctl/<user>.observed.json
  * and every request of the plugin with its start and end in
  *   /var/roundcube/testctl/<user>.timeline.jsonl (one JSON object per line)
@@ -78,6 +94,8 @@ class edit_subject_testkit extends rcube_plugin
                 . '; disabled_caps=' . implode(',', (array) $rcmail->config->get('imap_disabled_caps'))
                 . '; force_caps=' . ($rcmail->config->get('imap_force_caps') ? 1 : 0)
                 . '; imap_debug=' . ($rcmail->config->get('imap_debug') ? 1 : 0)
+                . '; secure_urls=' . ($rcmail->config->get('use_secure_urls') ? 1 : 0)
+                . '; max_message_size=' . $rcmail->config->get('edit_subject_max_message_size')
                 . '; memory_limit=' . ini_get('memory_limit'));
         }
 
@@ -137,6 +155,14 @@ class edit_subject_testkit extends rcube_plugin
 
         if (is_string($gate) && $gate !== '') {
             edit_subject_testkit_ctl::wait_at_gate($gate);
+        }
+
+        if (edit_subject_testkit_ctl::get('exhaust_memory_in_saved_hook', false)) {
+            $fill = [];
+
+            while (true) {
+                $fill[] = str_repeat('x', 100000);
+            }
         }
 
         return $args;
@@ -251,6 +277,15 @@ class edit_subject_testkit_ctl
  */
 class rcube_estest extends rcube_imap
 {
+    public function __construct()
+    {
+        parent::__construct();
+
+        if (edit_subject_testkit_ctl::enabled()) {
+            $this->conn = new edit_subject_testkit_connection();
+        }
+    }
+
     public function save_message($folder, &$message, $headers = '', $is_file = false, $flags = [], $date = null, $binary = false)
     {
         if ($is_file && is_string($message) && is_file($message)) {
@@ -332,5 +367,88 @@ class rcube_estest extends rcube_imap
         }
 
         return parent::unset_flag($uids, $flag, $folder);
+    }
+}
+
+/**
+ * IMAP connection of the storage driver "estest": another client may remove
+ * messages right before the plugin's commands.
+ */
+class edit_subject_testkit_connection extends rcube_imap_generic
+{
+    /** Arguments of connect(), for the connection of the other client */
+    private $login = [];
+
+    /** How often the question of expunge_before_fetch was asked so far */
+    private $asked = 0;
+
+    /** How many sets of expunge_others_before_fetch have gone so far */
+    private $gone = 0;
+
+    /** All lines the server sends, while this is a string */
+    private $answer;
+
+    public function connect($host, $user, $password, $options = [])
+    {
+        $this->login = [$host, $user, $password, $options];
+
+        return parent::connect($host, $user, $password, $options);
+    }
+
+    public function execute($command, $arguments = [], $options = 0, $filter = null)
+    {
+        $ask = function () use ($command, $arguments, $options, $filter) {
+            return parent::execute($command, $arguments, $options, $filter);
+        };
+
+        return $command == 'UID FETCH' ? $this->after_other_client($arguments, $ask) : $ask();
+    }
+
+    public function handlePartBody($mailbox, $id, $is_uid = false, $part = '', $encoding = null, $print = null,
+        $file = null, $formatted = false, $max_bytes = 0)
+    {
+        return $this->after_other_client([$id, "BODY[{$part}]"],
+            function () use ($mailbox, $id, $is_uid, $part, $encoding, $print, $file, $formatted, $max_bytes) {
+                return parent::handlePartBody($mailbox, $id, $is_uid, $part, $encoding, $print, $file, $formatted, $max_bytes);
+            });
+    }
+
+    /** Ask the server; if there is something to remove before this question, the other client comes first */
+    private function after_other_client($question, $ask)
+    {
+        $when = edit_subject_testkit_ctl::get('expunge_before_fetch');
+        $sets = edit_subject_testkit_ctl::get('expunge_others_before_fetch', []);
+
+        if (is_array($when) && $question == [$when['uid'], $when['items']] && ++$this->asked === $when['nth']) {
+            $uids = $when['uid'];
+        } elseif (isset($sets[$this->gone])) {
+            $uids = $sets[$this->gone++];
+        } else {
+            return $ask();
+        }
+
+        $other = new rcube_imap_generic();
+        $expunged = $other->connect(...$this->login)
+            && $other->flag($this->selected, $uids, 'DELETED')
+            && $other->expunge($this->selected, $uids);
+        $other->closeConnection();
+
+        $this->answer = '';
+        $result = $ask();
+        edit_subject_testkit_ctl::observe(['expunged' => $expunged, 'answer' => $this->answer]);
+        $this->answer = null;
+
+        return $result;
+    }
+
+    protected function readLine($size = 1024)
+    {
+        $line = parent::readLine($size);
+
+        if ($this->answer !== null) {
+            $this->answer .= $line;
+        }
+
+        return $line;
     }
 }

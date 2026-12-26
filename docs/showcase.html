@@ -420,8 +420,8 @@ h3 { margin: 0; font-size: 1.02rem; line-height: 1.3; font-weight: 700; }
   <p class="lead">Eine Mail, die schon im Postfach liegt, bekommt einen neuen Betreff. Die Änderung steht in der Mail selbst und ist in jedem Mailprogramm sichtbar, nicht nur in Roundcube.</p>
   <p class="lead2">IMAP-Nachrichten lassen sich auf dem Server nicht verändern. Das Plugin legt deshalb eine geänderte Fassung im selben Ordner ab, prüft sie und löscht erst danach das Original.</p>
   <ul class="facts" aria-label="Voraussetzungen und Lizenz">
-    <li>Roundcube 1.6 und 1.7, Skin Elastic</li>
-    <li>PHP ab 8.1</li>
+    <li>Roundcube 1.7, 1.6 und 1.4, Skin Elastic</li>
+    <li>PHP ab 7.4</li>
     <li>IMAP-Server mit UIDPLUS</li>
     <li>Deutsch und Englisch</li>
     <li>GPL-3.0-or-later</li>
@@ -485,7 +485,7 @@ h3 { margin: 0; font-size: 1.02rem; line-height: 1.3; font-weight: 700; }
       <section class="kopf" aria-labelledby="h-kopf">
         <div class="kopf-intro">
           <h3 id="h-kopf">Nur der Betreff ändert sich</h3>
-          <p>Das Plugin ersetzt das Subject-Feld an derselben Stelle; trägt eine Mail mehrere, dann das letzte, denn das zeigt Roundcube an. Alle anderen Kopfzeilen und der Körper bleiben Byte für Byte erhalten, ebenso Flags und Eingangsdatum. Zeichen außerhalb von ASCII schreibt es als UTF-8-Encoded-Words nach RFC 2047.</p>
+          <p>Das Plugin ersetzt das Subject-Feld an derselben Stelle; trägt eine Mail mehrere, dann das letzte, denn das zeigt Roundcube an. Alle anderen Kopfzeilen und der Körper bleiben Byte für Byte erhalten (NUL-Bytes ausgenommen, siehe README), ebenso Flags und Eingangsdatum. Zeichen außerhalb von ASCII schreibt es als UTF-8-Encoded-Words nach RFC 2047.</p>
         </div>
         <div class="kopf-head"><span class="chip" id="k-chip"></span><span class="kopf-sub" id="k-sub"></span><span class="kopf-uids" id="k-uids"></span></div>
         <div class="code-scroll"><pre class="hdr" id="k-pre"></pre></div>
@@ -522,7 +522,7 @@ h3 { margin: 0; font-size: 1.02rem; line-height: 1.3; font-weight: 700; }
     </aside>
   </div>
 
-  <p class="fine">Simulation im Browser, ohne Server und ohne echte Mails. Die Oberfläche ist vereinfacht nach dem Skin Elastic; Beschriftungen und Meldungen stammen aus Roundcube und dem Plugin. Die IMAP-Befehle sind in der Testumgebung mitgeschnitten (Roundcube 1.7.6, Dovecot 2.4.5) und gekürzt, UIDs, Größen und Daten an die Demo angepasst. Den Kopf schreibt die Seite mit derselben Logik wie das Plugin.</p>
+  <p class="fine">Simulation im Browser, ohne Server und ohne echte Mails. Die Oberfläche ist vereinfacht nach dem Skin Elastic; Beschriftungen und Meldungen stammen aus Roundcube und dem Plugin. Die IMAP-Befehle sind in der Testumgebung mitgeschnitten (Roundcube 1.7.6, Dovecot 2.4.5) und gekürzt, UIDs, Größen und Daten an die Demo angepasst. Zwei Dinge zeigt die Demo schon so, wie sie nach 1.0.4 sind: Der Dialog bleibt offen, bis gespeichert ist, und vor jedem Mailkörper fragt das Plugin ein Byte des ersten MIME-Teils ab (mitgeschnitten am 25.12.2026 mit Roundcube 1.7.7). Den Kopf schreibt die Seite mit derselben Logik wie das Plugin.</p>
 </section>
 
 <section class="wrap sec" aria-labelledby="h-tests">
@@ -1054,12 +1054,15 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
 
   function closeDialog() {
     els.scrim.hidden = true;
+    els.input.readOnly = false;
+    els.save.disabled = false;
     state.dialog = null;
     els.more.focus();
   }
 
   function cancelDialog() {
-    if (state.diffBefore) {
+    // wird gerade gespeichert, schließt sich nur der Dialog
+    if (state.diffBefore && !els.input.readOnly) {
       state.diff = state.diffBefore;
       renderDiff();
     }
@@ -1068,7 +1071,7 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
 
   function saveDialog() {
     const d = state.dialog;
-    if (!d) {
+    if (!d || els.input.readOnly) {
       return;
     }
     const value = els.input.value;
@@ -1082,9 +1085,10 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
       els.input.focus();
       return;
     }
-    const m = byId(d.id);
-    closeDialog();
-    runSave(m, value);
+    // der Dialog bleibt gesperrt stehen, bis der Server geantwortet hat
+    els.input.readOnly = true;
+    els.save.disabled = true;
+    runSave(byId(d.id), value);
   }
 
   /* ---------- Server ---------- */
@@ -1171,6 +1175,9 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
     state.busy = false;
     renderList(freshId);
     syncControls();
+    if (state.dialog) {
+      closeDialog();
+    }
   }
 
   async function runSave(mail, input) {
@@ -1236,9 +1243,14 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
     await step(2, 'done', `UIDPLUS vorhanden · nötige Rechte ${neededRights(flags).join(' ')} vorhanden`,
       [['c', `${t} MYRIGHTS INBOX`], ['s', `* MYRIGHTS INBOX ${RIGHTS}`]]);
 
+    const t2a = tag();
     t = tag();
-    await step(3, 'done', `Neuer Kopf ${num(newHead)} Byte, Körper ${num(body)} Byte unverändert, Temp-Datei mit Rechten 0600`,
-      [['c', `${t} UID FETCH ${old} (BODY.PEEK[TEXT]<0.${body + 1}>)`], ['s', `* ${seq(old)} FETCH (UID ${old} BODY[TEXT]<0> {${body}} …)`]]);
+    await step(3, 'done', `Neuer Kopf ${num(newHead)} Byte, Körper ${num(body)} Byte unverändert, Temp-Datei mit Rechten 0600`, [
+      ['c', `${t2a} UID FETCH ${old} (BODY.PEEK[1]<0.1>)`],
+      ['s', `* ${seq(old)} FETCH (UID ${old} BODY[1]<0> {1} …)`],
+      ['c', `${t} UID FETCH ${old} (BODY.PEEK[TEXT]<0.${body + 1}>)`],
+      ['s', `* ${seq(old)} FETCH (UID ${old} BODY[TEXT]<0> {${body}} …)`],
+    ]);
 
     t = tag();
     const append = ['c', `${t} APPEND INBOX (${fl}) "${mail.internal}" {${newSize}+}`];
@@ -1258,12 +1270,15 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
 
     const t3 = tag();
     const t4 = tag();
+    const t4a = tag();
     const t4b = tag();
     await step(5, 'done', `Größe ${num(newSize)} Byte, Kopf und Flags gleich, SHA-256 des Körpers identisch`, [
       ['c', `${t3} UID FETCH ${nu} (UID FLAGS INTERNALDATE RFC822.SIZE)`],
       ['s', `* ${seq(nu)} FETCH (UID ${nu} FLAGS (${canon(flags, ['\\Recent'])}) INTERNALDATE "${mail.internal}" RFC822.SIZE ${newSize})`],
       ['c', `${t4} UID FETCH ${nu} (BODY.PEEK[HEADER]<0.${newHead + 1}>)`],
       ['s', `* ${seq(nu)} FETCH (UID ${nu} BODY[HEADER]<0> {${newHead}} …)`],
+      ['c', `${t4a} UID FETCH ${nu} (BODY.PEEK[1]<0.1>)`],
+      ['s', `* ${seq(nu)} FETCH (UID ${nu} BODY[1]<0> {1} …)`],
       ['c', `${t4b} UID FETCH ${nu} (BODY.PEEK[TEXT]<0.${body + 1}>)`],
       ['s', `* ${seq(nu)} FETCH (UID ${nu} BODY[TEXT]<0> {${body}} …)`],
     ]);
@@ -1533,7 +1548,7 @@ unzip edit_subject-1.0.4.zip</pre><button type="button" class="copy" data-copy="
     if (e.key !== 'Tab') {
       return;
     }
-    const focusable = [els.x, els.input, els.save, els.cancel];
+    const focusable = [els.x, els.input, els.save, els.cancel].filter((el) => !el.disabled);
     const i = focusable.indexOf(document.activeElement);
     e.preventDefault();
     focusable[(i + (e.shiftKey ? -1 : 1) + focusable.length) % focusable.length].focus();

@@ -162,7 +162,7 @@ def test_original_and_copy_cannot_be_removed(env):
     data = done(r)
 
     assert data["code"] == "errorbothexist", data
-    assert any("both versions" in text for text, _ in r.messages())
+    assert any("both versions" in text and "flagged for deletion" in text for text, _ in r.messages())
     assert sorted(imap.uids("INBOX")) == [uid, copy_uid]
     assert_same_message(before, imap.snapshot("INBOX", uid))
     copy = imap.snapshot("INBOX", copy_uid)
