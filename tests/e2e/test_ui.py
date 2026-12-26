@@ -1147,6 +1147,7 @@ def test_edited_message_clicked_during_the_reload(env, ui, window):
     ui.open_dialog(win)
     save(ui, "Middle mail, edited", page=win)
     wait()
+    p.wait_for_timeout(600)  # two clicks within 500 ms are a double click
     p.click(row_id(b) + " td.subject span.fromto")
     release()
 
