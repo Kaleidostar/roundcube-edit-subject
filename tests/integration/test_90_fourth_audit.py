@@ -76,13 +76,16 @@ def test_message_longer_than_its_file_name_says_is_not_cut_off(env, raw):
 
 
 @pytest.mark.parametrize("raw", [LETTER, load_fixture("attachments.eml")], ids=["plain text", "multipart"])
-@pytest.mark.expect_errorlog(r"edit_subject: UID \d+ in INBOX: fetched \d+ body bytes, expected \d+")
+@pytest.mark.expect_errorlog(r"edit_subject: UID \d+ in INBOX: "
+                             r"(fetched \d+ body bytes, expected \d+|the server did not send the message)")
 def test_message_file_cut_off_behind_its_header(env, raw):
     """Dovecot remembers the MIME parts of a message it has shown before. If
     the file has lost its body since, it announces one byte of the first part,
     cannot send it and closes the connection. Roundcube's execute() waits for
     such a byte in an endless loop, until PHP ends the request (after 120
-    seconds here): the plugin must not ask with it."""
+    seconds here): the plugin must not ask with it. What handlePartBody() of
+    Roundcube 1.4 returns, and with it the entry in the log, depends on
+    whether the connection is closed yet when it looks for the byte."""
     imap = env.imap()
     uid = env.seed(raw, flags=[r"\Seen"])
     file = message_file(env.user)
