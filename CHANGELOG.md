@@ -15,6 +15,10 @@ Nach der Aktualisierung offene Roundcube-Fenster neu laden. Bis dahin arbeiten
 sie mit dem alten Skript, und die ersten vier Punkte unter „Sicherheit“ wirken
 dort nicht.
 
+Wer mit Composer aktualisiert: Composer 2.11.3 bricht dabei unter Roundcube 1.6
+und 1.7 ab, und die alte Version bleibt liegen. Der Ausweg steht im README unter
+„Aktualisieren“.
+
 ### Sicherheit
 
 - Der Dialog bleibt offen, bis gespeichert ist. Bisher schloss er sich sofort.
@@ -112,7 +116,9 @@ dort nicht.
   weg ist, sagt die Meldung jetzt dazu, dass eine Fassung zum Löschen markiert
   sein kann und verschwindet, sobald der Ordner gepackt wird. Wer dann die
   andere löscht, verliert beide; bisher stand davon nichts in der Meldung.
-- README: neuer Abschnitt „Aktualisieren“.
+- README: neuer Abschnitt „Aktualisieren“. Der Befehl zur Installation mit
+  Composer enthält jetzt `--update-no-dev`. Ohne das lädt Composer unter
+  Roundcube 1.4 auch PHPUnit auf den Server.
 - README: NUL-Bytes in einer Mail werden durch die Bearbeitung zu 0x80, weil
   Dovecot sie so ausliefert. „Bytegenau“ galt für sie nicht. Dazu neue
   Abschnitte über ein zweites Fenster während des Speicherns und über einen

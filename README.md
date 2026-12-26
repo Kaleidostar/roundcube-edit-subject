@@ -127,13 +127,14 @@ Im Verzeichnis der Roundcube-Installation:
 
 ```bash
 composer config repositories.edit_subject vcs https://github.com/Kaleidostar/roundcube-edit-subject
-composer require kaleidostar/edit_subject:^1.0
+composer require --update-no-dev kaleidostar/edit_subject:^1.0
 ```
 
 Der Roundcube-Plugin-Installer legt das Plugin unter `plugins/edit_subject/`
 ab, prüft die Roundcube-Version und fragt, ob er es aktivieren soll. Beide
 Befehle gehören zusammen: Das Paket liegt nicht auf Packagist, ohne den
-ersten sucht Composer den Namen dort.
+ersten sucht Composer den Namen dort. Ohne `--update-no-dev` lädt Composer unter
+Roundcube 1.4 auch PHPUnit auf den Server.
 
 ### Git (nur zum Entwickeln)
 
@@ -169,8 +170,14 @@ erhalten; zu Kopien aus 1.0.3 und 1.0.4 siehe „Konfiguration“. Wer Roundcube
 `bin/jsshrink.sh` oder `bin/cssshrink.sh` benutzt, ruft sie danach wieder auf,
 sonst lädt Roundcube weiter die verkleinerten Dateien der alten Version.
 
-Mit Composer: `composer update kaleidostar/edit_subject`. Was dabei mit der
-`config.inc.php` geschieht, steht unter „Konfiguration“.
+Mit Composer: `composer update --no-dev kaleidostar/edit_subject`. Was dabei mit
+der `config.inc.php` geschieht, steht unter „Konfiguration“. Composer 2.11.3
+bricht den Befehl unter Roundcube 1.6 und 1.7 mit einem `TypeError` aus
+Roundcubes Plugin-Installer ab, und die alte Version bleibt liegen (gemessen am
+26.12.2026 mit 1.6.22 und 1.7.7; mit Composer 2.11.2 und unter 1.4.15 gelingt
+er). Dann das Release-ZIP wie oben über die alte Version entpacken.
+`--no-plugins` hilft nicht: Composer meldet damit die neue Version, ersetzt das
+Plugin aber nicht.
 
 Zum Schluss offene Roundcube-Fenster neu laden. Bis dahin arbeiten sie mit dem
 alten Skript, und Korrekturen am Dialog und an der Auswahl wirken dort noch
